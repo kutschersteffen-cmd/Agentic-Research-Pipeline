@@ -101,6 +101,9 @@ class Settings(BaseSettings):
     identifier_map_path: Path = REPO_ROOT / "data" / "identifier_map.jsonl"
     taxonomies_dir: Path = Field(default=REPO_ROOT / "taxonomies")
     scorecards_dir: Path = Field(default=REPO_ROOT / "scorecards", description="Holdout reports of `arp golden-set theme`.")
+    confidence_calibration_path: Path | None = Field(
+        default=None, description="Written by `arp golden-set calibrate`; defaults to scorecards_dir/confidence_calibration.json."
+    )
     portfolios_dir: Path = Field(default=REPO_ROOT / "portfolios")
     qa_audit_path: Path | None = Field(default=None, description="Q&A audit log; defaults to portfolios_dir/qa_audit.jsonl.")
     projects_dir: Path = Field(default=REPO_ROOT / "projects")
