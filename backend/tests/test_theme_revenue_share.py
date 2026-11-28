@@ -3,20 +3,31 @@
 import json
 
 import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
 import arp.cli.theme as cli_theme
+from arp.api import deps
+from arp.api.auth import current_user
+from arp.api.routers import themes
 from arp.ingestion.registry import DocumentSourceRegistry
 from arp.orchestration.job_manager import JobManager
 from arp.orchestration.jobs import resume_run
+from arp.research.arbitration import compute_arbitration
 from arp.research.pipeline import create_theme_run
+from arp.research.revenue_exposure.resolver import (
+    RevenueResolverContext,
+    resolve_company_activity_exposure,
+    resolve_from_segments,
+)
 from arp.schemas.common import CompanyRef
 from arp.schemas.taxonomy import DerivationMethod, Taxonomy, TaxonomyStatus
 from arp.schemas.thematic import ActivityDefinition, ThemeDefinition
 from arp.storage.run_store import RunStore
 from arp.xbrl_pipeline.models import SegmentRow
 from arp.xbrl_pipeline.store import XbrlStore
-from tests.conftest import FakeLLMClient
+from tests.conftest import PRINCIPAL, FakeLLMClient
 from tests.taxonomy_schema_helpers import registered_schema, released_schema
 from tests.test_research_pipeline import _settings
 
@@ -117,3 +128,71 @@ def test_cli_theme_run_with_catalogue_that_misses(tmp_path, pg, monkeypatch):
     mapping.write_text(json.dumps([{"activity_id": "other", "metric": "revenue", "matched_labels": ["EV Sales"]}]))
     store, run_id = _cli_run(tmp_path, pg, monkeypatch, "--revenue-catalogue", str(catalogue), "--catalogue-mapping", str(mapping))
     assert _revenue(store, run_id)["revenue"]["source"] == "reported"
+
+
+def _write(settings, rows, note=None, ids=("c1",)):
+    store = XbrlStore(settings.xbrl_dir)
+    store.write_segments("0000000001", rows)
+    (store.company_dir("0000000001") / "meta.json").write_text(json.dumps({"company_ids": list(ids)}))
+    if note:
+        store.write_segment_note("0000000001", note)
+    return store
+
+
+def _seg(name, value, metric="revenue"):
+    return SegmentRow(
+        company_id="c1", market="sec", fiscal_year=2025, metric=metric, concept="us-gaap:Revenues", axis="x",
+        member="x:m", segment=name, value=value, unit="USD", period_start=None, period_end="2025-12-31", accession=None,
+        sum_matches_total=True, reconciling=0,
+    )
+
+
+@pytest.mark.parametrize(
+    ("rows", "ids"),
+    [
+        ([_seg("Hydrogen", 100)], ("other",)),  # no store key for c1
+        ([_seg("Hydrogen", 100, metric="capex")], ("c1",)),  # no revenue rows
+        ([_seg("Hydrogen", 0)], ("c1",)),  # total <= 0
+        ([_seg("Gas", 100)], ("c1",)),  # no name match, no segment note
+    ],
+)
+def test_segments_unresolved(tmp_path, rows, ids):
+    settings = _settings(tmp_path).model_copy(update={"xbrl_dir": tmp_path / "xbrl"})
+    store = _write(settings, rows, ids=ids)
+    reported, modelled = resolve_from_segments(C1, A, store, settings)
+    assert (reported.source, modelled.source) == ("unresolved", "unresolved")
+
+
+async def test_modelled_share_and_arbitration(tmp_path):
+    settings = _settings(tmp_path).model_copy(update={"xbrl_dir": tmp_path / "xbrl"})
+    note = "Gas Systems makes electrolyser stacks and compressors. Engineering builds plants."
+    store = _write(settings, [_seg("Gas Systems", 400), _seg("Engineering", 600)], note)
+    ctx = RevenueResolverContext(
+        catalogue_by_company={}, mappings=[], registry=DocumentSourceRegistry([]), settings=settings,
+        schema=released_schema(A), xbrl_store=store, extract_enabled=False,
+    )
+    result, _ = await resolve_company_activity_exposure(C1, A, None, documents=[], ctx=ctx, llm=FakeLLMClient({}))
+    assert result.revenue.source == "modelled"
+    assert (result.revenue.low_pct, result.revenue.high_pct) == pytest.approx((0.12, 0.2))
+    arb = compute_arbitration(qualitative_estimate=None, revenue_exposure=result, indirect_exposure=None, rd_exposure=None, settings=settings)
+    assert [(c.method, c.weight, c.detail) for c in arb.contributions] == [("revenue_modelled", 0.4, "12.0%-20.0%")]
+
+    _write(settings, [_seg("Gas Systems", 400), _seg("Engineering", 600)], "Engineering builds plants.")
+    assert resolve_from_segments(C1, A, store, settings)[1].source == "unresolved"  # no sentence ties a segment to A
+
+
+def test_api_run_with_setting_on_and_no_catalogue(tmp_path, pg, monkeypatch):
+    """AC-33 wiring: the setting alone builds a resolver context."""
+    settings = _settings(tmp_path).model_copy(update={"xbrl_dir": tmp_path / "xbrl", "theme_revenue_share_enabled": True})
+    run_store = RunStore(pg, settings.runs_dir)
+    taxonomy = Taxonomy(taxonomy_id="tax_t", name="T", theme=THEME, derivation_method=DerivationMethod.MANUAL, status=TaxonomyStatus.RATIFIED)
+    monkeypatch.setattr(themes, "released_run_schema", lambda *_a: (taxonomy, released_schema(A)))
+    monkeypatch.setattr(themes, "schedule_llm_run", lambda *, create_fn, **_k: create_fn())
+    app = FastAPI()
+    app.include_router(themes.router)
+    app.dependency_overrides.update({
+        deps.get_taxonomy_store: lambda: None, deps.settings_dep: lambda: settings,
+        deps.get_run_store: lambda: run_store, deps.get_registry: lambda: None, current_user: lambda: PRINCIPAL,
+    })
+    res = TestClient(app).post("/api/themes/runs", json={"companies": [{"company_id": "c1", "name": "Acme Gas"}], "taxonomy_id": "tax_t"})
+    assert res.status_code == 200 and res.json()["revenue_exposure_enabled"] is True
