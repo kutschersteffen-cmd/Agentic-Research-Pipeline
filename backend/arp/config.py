@@ -224,6 +224,21 @@ class Settings(BaseSettings):
         "(~0.57 GB) and scoring 40 chunks took ~47 s on a 4-core CPU; if it can't load, retrieval order is kept.",
     )
     rerank_candidates: int = Field(default=40, description="How many top-ranked chunks the reranker rescoring sees.")
+    retrieval_field_query_enabled: bool = Field(
+        default=False,
+        description="Extraction fields rank embeddings and the reranker against the field's name, description and "
+        "instructions instead of the keywords; BM25 keeps the keywords (arp/extraction/field_graph.py).",
+    )
+    rerank_small_pieces_enabled: bool = Field(
+        default=False,
+        description="With small_to_big_enabled: the reranker scores each parent's best piece (at most "
+        "small_chunk_chars characters) instead of the whole parent; the parents are still returned.",
+    )
+    evidence_overlap_removal_enabled: bool = Field(
+        default=False,
+        description="A passage is not sent when a better-ranked sent passage of the same document covers at least "
+        "80 % of its characters (arp/retrieval/select_evidence.py).",
+    )
     embed_model: Literal["minilm", "e5-large", "bge-m3"] = Field(
         default="minilm",
         description="Embedder of hybrid retrieval's vector ranking. e5-large and bge-m3 run only on arp-models "
