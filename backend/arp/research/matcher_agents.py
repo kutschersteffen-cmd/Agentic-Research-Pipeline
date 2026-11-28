@@ -96,6 +96,7 @@ class AdjudicatorOutput(BaseModel):
 async def run_adjudicator(
     company_name: str,
     activity: ActivityDefinition,
+    chunks: list[DocumentChunk],
     advocate: AgentOpinion,
     opposing: AgentOpinion,
     llm: LLMClient,
@@ -104,6 +105,7 @@ async def run_adjudicator(
         f"Company: {company_name}\n\n"
         f"Activity (IN SCOPE): {activity.name}\n{activity.in_scope_description}\n\n"
         f"Activity (OUT OF SCOPE): {activity.out_of_scope_description}\n\n"
+        f"Evidence:\n{format_evidence(chunks, ('doc_id', 'doc_type', 'section', 'speaker'))}\n\n"
         f"Advocate opinion:\nStance: {advocate.stance}\nRationale: {advocate.rationale}\n"
         f"Exposure: {advocate.exposure_estimate.value}\n"
         f"Citations: {[c.model_dump() for c in advocate.citations]}\n\n"

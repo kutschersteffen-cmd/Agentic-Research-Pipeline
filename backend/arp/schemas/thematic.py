@@ -204,6 +204,18 @@ class FunnelRecord(BaseModel):
     positives: list[str] = Field(default_factory=list)
 
 
+class EvidenceRef(BaseModel):
+    chunk_id: str
+    doc_id: str
+    rank: int | None = None  # 1-based position in the order shown to the agents
+    page: int | None = None  # 1-based PDF page of char_start; None without page_breaks
+    char_start: int | None = None
+    char_end: int | None = None
+    section: str | None = None
+    scores: dict = Field(default_factory=dict)  # select_relevant_chunks' explain["scores"] for this chunk
+    ranks: dict[str, int] = Field(default_factory=dict)  # explain["ranks"] for this chunk
+
+
 class CompanyMatch(BaseModel):
     company_id: str
     ticker: str | None = None
@@ -264,4 +276,6 @@ class CompanyMatch(BaseModel):
     )
     funnel: FunnelRecord | None = Field(default=None, description="Theme-funnel scores, when the funnel ran.")
     flagged_for_review: bool = False
+    evidence_status: Literal["selected", "no_documents", "no_matching_chunks"] | None = None
+    evidence: list[EvidenceRef] = Field(default_factory=list)
     generated_at: str = Field(default_factory=now_iso)

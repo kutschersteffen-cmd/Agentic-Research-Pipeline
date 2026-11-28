@@ -562,7 +562,7 @@ async def test_evidence_selection_runs_off_the_event_loop(tmp_path, fake_llm, mo
     API (/api/health included) for minutes while a theme run overlapped another run."""
     import threading
 
-    from arp.research import match_graph
+    from arp.extraction import field_graph
 
     ran_on: list[int] = []
 
@@ -570,7 +570,7 @@ async def test_evidence_selection_runs_off_the_event_loop(tmp_path, fake_llm, mo
         ran_on.append(threading.get_ident())
         return []
 
-    monkeypatch.setattr(match_graph, "select_relevant_chunks", record)
+    monkeypatch.setattr(field_graph, "select_relevant_chunks", record)
     doc = SourceDocument(company_id="c1", doc_type=DocType.ANNUAL_REPORT_10K, title="10-K", full_text="We sell shoes.")
     theme, _activity = _theme()
     await _match_company(CompanyRef(company_id="c1", name="Shoe Co"), theme, registry=DocumentSourceRegistry([_FixedDocSource([doc])]),
