@@ -7949,6 +7949,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/themes/runs/{run_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Theme Quality
+         * @description The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`).
+         */
+        get: operations["get_theme_quality_api_themes_runs__run_id__quality_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes/runs/{run_id}/results": {
         parameters: {
             query?: never;
@@ -18857,6 +18877,27 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** RunQuality */
+        RunQuality: {
+            /** Created At */
+            created_at: string;
+            /** Holdout Companies */
+            holdout_companies: number;
+            /** Precision */
+            precision: number | null;
+            /** Quotes Found */
+            quotes_found: number | null;
+            /** Recall Core */
+            recall_core: number | null;
+            /** Recall Peripheral */
+            recall_peripheral: number | null;
+            /** Set Id */
+            set_id: string;
+            /** Taxonomy Id */
+            taxonomy_id: string;
+            /** Taxonomy Version */
+            taxonomy_version: number;
         };
         /** RunRef */
         RunRef: {
@@ -36860,6 +36901,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThemeLayers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_theme_quality_api_themes_runs__run_id__quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunQuality"];
                 };
             };
             /** @description Validation Error */

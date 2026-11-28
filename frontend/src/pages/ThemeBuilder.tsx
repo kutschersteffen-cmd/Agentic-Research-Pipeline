@@ -8,7 +8,7 @@ import { InputPicker } from "../components/InputPicker";
 import { ConfidenceBadge, VerdictBadge } from "../components/ConfidenceBadge";
 import { CitationList } from "../components/CitationList";
 import { SourcePanel, type ActiveSource } from "../components/SourcePanel";
-import type { ActivityCatalogueMapping, ActivityDefinition, CompanyMatch, Taxonomy, ThemeDefinition } from "../types";
+import type { ActivityCatalogueMapping, ActivityDefinition, CompanyMatch, RunQuality, Taxonomy, ThemeDefinition } from "../types";
 import { activatable } from "../lib/activatable";
 import { ProposedTag } from "../components/ProposedTag";
 import { ThemeLayersTable } from "../components/ThemeLayersTable";
@@ -40,6 +40,7 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
   const [runId, setRunId] = useState<string | null>(initialRunId ?? null);
   const [results, setResults] = useState<CompanyMatch[]>([]);
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [quality, setQuality] = useState<RunQuality | "missing" | "error" | null>(null);
   const [batch, setBatch] = useState(false);
   const [useSampleIo, setUseSampleIo] = useState(false);
   const [taxonomies, setTaxonomies] = useState<Taxonomy[]>([]);
@@ -248,6 +249,19 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
     };
   }, [initialRunId, runId]);
 
+  useEffect(() => {
+    if (!runId) return;
+    let current = true;
+    setQuality(null);
+    api
+      .getThemeQuality(runId)
+      .then((q) => current && setQuality(q))
+      .catch((e: Error) => current && setQuality(e.message.startsWith("404") ? "missing" : "error"));
+    return () => {
+      current = false;
+    };
+  }, [runId]);
+
   async function refreshResults() {
     if (!runId) return;
     const res = (await api.getThemeResults(runId)) as { results: CompanyMatch[] };
@@ -260,18 +274,19 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
     if (activityFilter !== "all") rows = rows.filter((m) => m.activity_id === activityFilter);
     if (flaggedOnly) rows = rows.filter((m) => m.flagged_for_review);
     const sorted = [...rows];
+    const conf = (m: CompanyMatch) => m.calibrated_confidence ?? m.confidence;
     switch (sortBy) {
       case "confidence_desc":
-        sorted.sort((a, b) => b.confidence - a.confidence);
+        sorted.sort((a, b) => conf(b) - conf(a));
         break;
       case "confidence_asc":
-        sorted.sort((a, b) => a.confidence - b.confidence);
+        sorted.sort((a, b) => conf(a) - conf(b));
         break;
       case "exposure_desc":
         sorted.sort(
           (a, b) =>
             (EXPOSURE_RANK[b.exposure_estimate] ?? 0) - (EXPOSURE_RANK[a.exposure_estimate] ?? 0) ||
-            b.confidence - a.confidence ||
+            conf(b) - conf(a) ||
             a.name.localeCompare(b.name)
         );
         break;
@@ -484,6 +499,26 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
               Export CSV
             </FileLink>
           </div>
+          <section aria-labelledby="run-quality-heading">
+            <h3 id="run-quality-heading">Run quality</h3>
+            {quality === "missing" && <p className="muted">Not measured on a golden set yet.</p>}
+            {quality === "error" && <p className="error-text">Run quality could not be loaded.</p>}
+            {quality && typeof quality === "object" && (
+              <div className="metric-grid">
+                {([
+                  ["Precision", quality.precision?.toFixed(2)],
+                  ["Recall, core", quality.recall_core?.toFixed(2)],
+                  ["Quotes found in source", quality.quotes_found == null ? null : `${Math.round(quality.quotes_found * 100)}%`],
+                  ["Checked on", `${quality.holdout_companies} holdout companies`],
+                ] as const).map(([label, value]) => (
+                  <div key={label} className="metric-tile">
+                    <span className="metric-tile-label">{label}</span>
+                    <span className="metric-tile-value">{value ?? "n/a"}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </section>
           {results.length > 0 && (
             <>
               <div className="inline-fields">
@@ -560,7 +595,7 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
                             <td>{m.activity_name}</td>
                             <td><VerdictBadge verdict={m.verdict} /></td>
                             <td>{EXPOSURE_LABEL[m.exposure_estimate] ?? m.exposure_estimate}</td>
-                            <td><ConfidenceBadge value={m.confidence} /></td>
+                            <td><ConfidenceBadge value={m.calibrated_confidence ?? m.confidence} /></td>
                             <td>
                               {revenue && revenue.value_pct != null ? (
                                 <span className={revenue.source === "catalogue" ? "badge badge-high" : "badge badge-mid"}>
@@ -585,6 +620,9 @@ export function ThemeBuilder({ onSendToArgus, pendingTaxonomyId, onPendingTaxono
                             <tr>
                               <td colSpan={8} className="detail-cell">
                                 <p><strong>Rationale:</strong> {m.adjudicator_rationale}</p>
+                                {m.calibrated_confidence != null && (
+                                  <p>Confidence: correct {Math.round(m.calibrated_confidence * 10)} in 10 at this level</p>
+                                )}
                                 <p><strong>Citations:</strong></p>
                                 <CitationList citations={m.citations} onOpenSource={setActiveSource} />
                                 {m.revenue_exposure && (

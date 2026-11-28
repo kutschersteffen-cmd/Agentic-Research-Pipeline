@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -193,6 +194,38 @@ def get_theme_results(
         if (rev := m.get("revenue_exposure")) is not None and "opex" not in rev:
             rev["opex"] = MetricExposure().model_dump(mode="json")
     return {"total": len(matches), "results": matches[offset : offset + limit]}
+
+
+class RunQuality(BaseModel):
+    set_id: str
+    taxonomy_id: str
+    taxonomy_version: int
+    created_at: str
+    holdout_companies: int
+    precision: float | None
+    recall_core: float | None
+    recall_peripheral: float | None
+    quotes_found: float | None
+
+
+@router.get("/runs/{run_id}/quality", response_model=RunQuality)
+def get_theme_quality(
+    run_id: str, run_store: RunStore = Depends(get_run_store), settings: Settings = Depends(settings_dep),
+) -> RunQuality:
+    """The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`)."""
+    manifest = run_store.load_manifest(run_id)
+    params = manifest.params if manifest else {}
+    path = settings.scorecards_dir / f"{params.get('taxonomy_id')}_v{params.get('taxonomy_version')}.json"
+    report = json.loads(path.read_text()) if "taxonomy_id" in params and "taxonomy_version" in params and path.is_file() else {}
+    holdout = report.get("splits", {}).get("holdout")
+    if holdout is None:
+        raise HTTPException(404, "No holdout scorecard for this run.")
+    return RunQuality(
+        set_id=report["set_id"], taxonomy_id=params["taxonomy_id"], taxonomy_version=params["taxonomy_version"],
+        created_at=report["created_at"],
+        holdout_companies=holdout["companies"],
+        **{k: holdout[k] for k in ("precision", "recall_core", "recall_peripheral", "quotes_found")},
+    )
 
 
 @router.get("/runs/{run_id}/review-queue")

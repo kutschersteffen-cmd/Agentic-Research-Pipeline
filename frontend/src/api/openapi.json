@@ -23690,6 +23690,87 @@
     "title": "RunPublishRequest",
     "type": "object"
    },
+   "RunQuality": {
+    "properties": {
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "holdout_companies": {
+      "title": "Holdout Companies",
+      "type": "integer"
+     },
+     "precision": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Precision"
+     },
+     "quotes_found": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quotes Found"
+     },
+     "recall_core": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recall Core"
+     },
+     "recall_peripheral": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recall Peripheral"
+     },
+     "set_id": {
+      "title": "Set Id",
+      "type": "string"
+     },
+     "taxonomy_id": {
+      "title": "Taxonomy Id",
+      "type": "string"
+     },
+     "taxonomy_version": {
+      "title": "Taxonomy Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "set_id",
+     "taxonomy_id",
+     "taxonomy_version",
+     "created_at",
+     "holdout_companies",
+     "precision",
+     "recall_core",
+     "recall_peripheral",
+     "quotes_found"
+    ],
+    "title": "RunQuality",
+    "type": "object"
+   },
    "RunRef": {
     "properties": {
      "kind": {
@@ -52977,6 +53058,49 @@
      }
     },
     "summary": "Get Theme Layers",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
+  "/api/themes/runs/{run_id}/quality": {
+   "get": {
+    "description": "The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`).",
+    "operationId": "get_theme_quality_api_themes_runs__run_id__quality_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunQuality"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Theme Quality",
     "tags": [
      "themes"
     ]
