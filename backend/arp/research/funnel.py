@@ -165,3 +165,34 @@ def score_pair(
         positive=positive,
         **base,
     )
+
+
+def pair_scores(
+    documents: list[SourceDocument], activity: ActivityDefinition, thresholds: dict[str, float], content_store=None,
+    query: FunnelQuery | None = None,
+) -> tuple[float | None, float | None] | None:
+    """`arp golden-set funnel-tune`'s two numbers for one pair, over the passages score_pair keeps (k1, k2): R, the best
+    rerank score (None when rerank returned None), and D, the highest positive entailment on a kept passage where that
+    positive beats every negative (None when none does). None when the documents have no passage."""
+    q = query or funnel_query(None, activity)
+    negatives = [activity.out_of_scope_description, *activity.contrast_statements]
+    chunks = chunks_for(documents)
+    if not chunks:
+        return None
+    vectors = passage_vectors(chunks, content_store)
+    with _LOCK:
+        qv, _ = models.embed([q.query])
+    qn = qv[0] / (np.linalg.norm(qv[0]) or 1.0)
+    sims = [float(np.dot(vectors[c.chunk_id], qn) / (np.linalg.norm(vectors[c.chunk_id]) or 1.0)) for c in chunks]
+    top = [chunks[i] for i in sorted(range(len(chunks)), key=lambda i: -sims[i])[: int(thresholds["k1"])]]
+    with _LOCK:
+        scores, _ = models.rerank(q.rerank_query, [c.text for c in top])
+    if scores is None:
+        rerank_max, kept = None, top[: int(thresholds["k2"])]
+    else:
+        kept = [top[i] for i in sorted(range(len(top)), key=lambda i: -scores[i])[: int(thresholds["k2"])]]
+        rerank_max = float(max(scores))
+    with _LOCK:
+        entail, _ = models.classify([c.text for c in kept], [*q.positives, *negatives], hypothesis="{}")
+    beating = [s[p] for s in entail for p in q.positives if all(s[p] > s[n] for n in negatives)]
+    return rerank_max, max(beating, default=None)
