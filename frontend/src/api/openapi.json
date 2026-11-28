@@ -23230,6 +23230,120 @@
     "title": "RfpSourceOut",
     "type": "object"
    },
+   "RiskAssessment": {
+    "properties": {
+     "channels": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "company_id": {
+      "title": "Company Id",
+      "type": "string"
+     },
+     "disclosure": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RiskDisclosure"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "label": {
+      "enum": [
+       "exposed_disclosed",
+       "exposed_undisclosed",
+       "not_exposed",
+       "not_assessed"
+      ],
+      "title": "Label",
+      "type": "string"
+     },
+     "mitigation": {
+      "anyOf": [
+       {
+        "enum": [
+         "stated",
+         "none_stated"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mitigation"
+     },
+     "mitigation_quotes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Mitigation Quotes",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "company_id",
+     "name",
+     "label",
+     "channels",
+     "disclosure",
+     "mitigation"
+    ],
+    "title": "RiskAssessment",
+    "type": "object"
+   },
+   "RiskDisclosure": {
+    "properties": {
+     "doc_id": {
+      "title": "Doc Id",
+      "type": "string"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page"
+     },
+     "quote": {
+      "title": "Quote",
+      "type": "string"
+     },
+     "term": {
+      "title": "Term",
+      "type": "string"
+     },
+     "where": {
+      "enum": [
+       "risk_section",
+       "document"
+      ],
+      "title": "Where",
+      "type": "string"
+     }
+    },
+    "required": [
+     "term",
+     "quote",
+     "doc_id",
+     "where"
+    ],
+    "title": "RiskDisclosure",
+    "type": "object"
+   },
    "RiskModelSpec": {
     "description": "How the covariance behind a tracking-error budget is obtained.\n\nThe estimators need only a returns panel; `supplied` is the licensed\npath, where a vendor factor model is handed to the engine directly.\nNothing downstream distinguishes them, so the licence is a\ndata-sourcing decision rather than an engineering one.",
     "properties": {
@@ -23275,6 +23389,57 @@
      }
     },
     "title": "RiskModelSpec",
+    "type": "object"
+   },
+   "RiskRunRequest": {
+    "properties": {
+     "batch": {
+      "default": false,
+      "title": "Batch",
+      "type": "boolean"
+     },
+     "companies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/CompanyRef"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Companies"
+     },
+     "search_terms": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Search Terms",
+      "type": "array"
+     },
+     "topic": {
+      "title": "Topic",
+      "type": "string"
+     },
+     "universe_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Universe Path"
+     }
+    },
+    "required": [
+     "topic",
+     "search_terms"
+    ],
+    "title": "RiskRunRequest",
     "type": "object"
    },
    "RndResultOut": {
@@ -27431,6 +27596,15 @@
       "title": "Description",
       "type": "string"
      },
+     "kind": {
+      "default": "activity",
+      "enum": [
+       "activity",
+       "risk"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "kpis": {
       "default": [],
       "items": {
@@ -27442,6 +27616,13 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "risk_terms": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Risk Terms",
+      "type": "array"
      },
      "scope": {
       "default": "",
@@ -27626,6 +27807,35 @@
      "rows"
     ],
     "title": "ThemeLayers",
+    "type": "object"
+   },
+   "ThemeRisk": {
+    "properties": {
+     "counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Counts",
+      "type": "object"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/RiskAssessment"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "topic": {
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "topic",
+     "counts",
+     "results"
+    ],
+    "title": "ThemeRisk",
     "type": "object"
    },
    "Threshold": {
@@ -52801,6 +53011,50 @@
     ]
    }
   },
+  "/api/themes/risk-runs": {
+   "post": {
+    "description": "The stable entry point Theme Radar 21c calls (theme-risk-mode): keys change only through a spec naming 21c.",
+    "operationId": "start_risk_run_api_themes_risk_runs_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RiskRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Start Risk Run Api Themes Risk Runs Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Risk Run",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
   "/api/themes/runs": {
    "post": {
     "operationId": "start_theme_run_api_themes_runs_post",
@@ -53103,6 +53357,48 @@
      }
     },
     "summary": "Get Theme Review Queue",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
+  "/api/themes/runs/{run_id}/risk": {
+   "get": {
+    "operationId": "get_theme_risk_api_themes_runs__run_id__risk_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ThemeRisk"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Theme Risk",
     "tags": [
      "themes"
     ]
