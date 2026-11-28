@@ -46,17 +46,18 @@ def _cloud_scores(query: str, texts: list[str], key: str) -> list[float] | None:
 
 
 def rerank(query: str, chunks: list[DocumentChunk], top_n: int, scores_out: dict[str, float] | None = None,
-           model: str = "cross-encoder") -> list[DocumentChunk]:
+           model: str = "cross-encoder", texts: list[str] | None = None) -> list[DocumentChunk]:
     """At most `top_n` of `chunks`, best score of `model` (a Settings.rerank_model) first. If the
     cross-encoder can't load or score locally, returns `chunks[:top_n]` unchanged, warns once
     and skips every later call in this process (no per-field reload retries)
     -- reranking is a precision boost, never a hard dependency. colbert runs only on arp-models, and
     keeps the retrieval order without it. `scores_out`, when given, receives
-    each chunk's score, and stays empty when the model did not score."""
+    each chunk's score, and stays empty when the model did not score. `texts`, when given, are scored in
+    place of the chunks' own texts (one per chunk)."""
     global _unavailable
     if not chunks:
         return []
-    texts = [c.text for c in chunks]
+    texts = texts if texts is not None else [c.text for c in chunks]
     if model == "colbert":
         scores = _cloud_scores(query, texts, RERANK_KEYS[model])
         if scores is None:

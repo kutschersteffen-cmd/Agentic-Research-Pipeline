@@ -173,7 +173,12 @@ def field_evidence(
             "rerank_candidates": settings.rerank_candidates if settings.rerank_enabled else None,
             "embed_model": settings.embed_model,
             "rerank_model": settings.rerank_model,
+            "rerank_pieces": settings.small_chunk_chars if settings.rerank_small_pieces_enabled else None,
+            "drop_overlaps": settings.evidence_overlap_removal_enabled,
         }
+        if settings.retrieval_field_query_enabled:
+            parts = (field.name, field.description, field.extraction_instructions)
+            limits["dense_query"] = "\n".join(s.strip() for s in parts if s.strip()) or None
 
     def select(candidates: list[DocumentChunk], unit_parents: dict[str, DocumentChunk] | None) -> list[DocumentChunk]:
         return select_relevant_chunks(
