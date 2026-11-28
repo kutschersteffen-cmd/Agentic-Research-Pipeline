@@ -250,8 +250,8 @@ it. Plugin skills are namespaced: `/ponytail:ponytail-review`, `/ui-ux-pro-max:d
 
 ## Matt Pocock skills
 
-Six skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, upstream
-`49dd158`) are copied into `.claude/skills/`, not installed as a plugin, so they can be edited
+Ten skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, upstream
+`49dd158`; the last four `bbadaa6`) are copied into `.claude/skills/`, not installed as a plugin, so they can be edited
 and don't duplicate superpowers. Local edit: `handoff` and `improve-codebase-architecture` save to
 `docs/handoffs/` and `docs/architecture-reviews/` instead of `/tmp`, so cloud sessions keep them.
 Keep that edit when re-copying from upstream.
@@ -260,8 +260,13 @@ Keep that edit when re-copying from upstream.
 - `research` — answer a question from primary sources, saved as a cited Markdown file.
 - `codebase-design` — deep-module vocabulary; `/improve-codebase-architecture` builds on it.
 - `handoff` — `/handoff` writes a handoff doc for the next session.
-- `grilling` — only as the interview step of `/improve-codebase-architecture`. For planning,
-  `superpowers:brainstorming` still owns the phase.
+- `grilling` — the interview step of `/improve-codebase-architecture`, and in the factory spec stage
+  after brainstorming. For planning, `superpowers:brainstorming` still owns the phase.
+- `grill-with-docs` — `/grill-with-docs` by hand: `grilling` plus `domain-modeling` in one session.
+- `spec-review` (upstream `code-review`, renamed so it does not shadow the built-in `/code-review`) —
+  two parallel reviewers: Standards and Spec. The factory review stage runs it.
+- `writing-for-agents` — how to write skills and CLAUDE.md; use it when editing either.
+- `software-factory` (upstream beta) — factory design vocabulary and the five questions per task.
 
 ## Mods
 
