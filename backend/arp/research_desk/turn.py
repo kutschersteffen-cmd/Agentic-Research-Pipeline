@@ -1,9 +1,10 @@
-"""One Research Desk turn, run in the background: pick the scope's reports, search them, have the model write an
-answer from the numbered passages, then check every sentence in code."""
+"""One Research Desk turn, run in the background: pick the scope's reports and saved rows (approved reviewed values,
+XBRL facts), search them, have the model write an answer from the numbered sources, then check every sentence in code."""
 
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from datetime import datetime, timedelta
@@ -23,8 +24,11 @@ from arp.ingestion.parsing import chunk_document
 from arp.llm.base import LLMClient
 from arp.research_desk.check import MAX_CALCULATIONS, DeskAnswer, DeskSubQuestions, check_answer
 from arp.retrieval.select_evidence import select_relevant_chunks
-from arp.schemas.common import DocType, SourceDocument
+from arp.schemas.common import DocType, DocumentChunk, SourceDocument
 from arp.storage.safe_path import UnsafeIdentifierError, safe_id
+from arp.xbrl_pipeline.models import FactView
+from arp.xbrl_pipeline.store import XbrlStore
+from arp.xbrl_pipeline.views import query_facts
 
 log = logging.getLogger(__name__)
 
@@ -32,6 +36,8 @@ STAGES = ("pick_sources", "split", "search", "rank", "write", "check")
 SUFFIXES = {".pdf", ".docx", ".xlsx", ".xlsm", ".html", ".htm", ".txt", ".md"}
 MAX_FILES = 100
 QUICK_PASSAGES, THOROUGH_PASSAGES = 8, 12
+MAX_SAVED_ROWS = 20
+APPROVED = ("approve", "edit", "correct")
 MAX_SUB_QUESTIONS = 4
 HISTORY_TURNS = 5
 TIMEOUT_MIN = 10
@@ -77,6 +83,83 @@ def scope_companies(kind: str, ref: str) -> list[str]:
         # relative to runs_dir ("_universes/x.csv") or the absolute path the universe upload answers
         return [c.company_id for c in load_saved_universe(str(settings.runs_dir / ref), settings)]
     return [c.company_id for c in get_run_store().load_companies(ref) or []]
+
+
+def review_values(allowed: dict[str, set[str] | None] | None) -> list[dict]:
+    """Approved reviewed values: items whose latest decision is approve, edit or correct. `allowed` maps an upper-cased
+    company key to the run ids it may come from (None: any run); `None` reads every company's."""
+    cid = m.ReviewItem.payload["company_id"].astext
+    q = select(m.ReviewItem.id, m.ReviewItem.run_id, m.ReviewItem.item_key, m.ReviewItem.payload)
+    q = q.where(cid.is_not(None)) if allowed is None else q.where(func.upper(cid).in_(list(allowed)))
+    with transaction() as s:
+        items = s.execute(q).all()
+        latest = {i: (d, v) for i, d, v in s.execute(  # ordered by id: the last decision of an item wins
+            select(m.ReviewDecision.review_item_id, m.ReviewDecision.decision, m.ReviewDecision.edited_value)
+            .where(m.ReviewDecision.review_item_id.in_([i.id for i in items])).order_by(m.ReviewDecision.id))}
+    out = []
+    for item_id, run_id, item_key, p in items:
+        runs = None if allowed is None else allowed[p["company_id"].upper()]
+        decision, edited = latest.get(item_id, (None, None))
+        if (runs is not None and run_id not in runs) or decision not in APPROVED:
+            continue
+        field = p.get("field") or {}
+        value = field.get("value") if decision == "approve" else edited.get("value") if isinstance(edited, dict) else edited
+        out.append({"company_id": p["company_id"], "run_id": run_id, "item_key": item_key, "field_id": p.get("field_id"),
+                    "period_end": p.get("period_end"), "value": value, "unit": field.get("unit"),
+                    "decision": str(decision)})
+    return out
+
+
+def xbrl_facts(keys: set[str] | None) -> list[tuple[list[str], list[FactView]]]:
+    """Per stored CIK fetched by one of `keys` (upper-cased; None: any): those company keys and its annual facts."""
+    store = XbrlStore(get_settings().xbrl_dir)
+    out = []
+    for cik in store.ciks():
+        ids = [i for i in store.company_ids(cik) if keys is None or i.upper() in keys]
+        if ids:
+            out.append((ids, query_facts(store, cik, annual_only=True, limit=1_000_000)[0]))
+    return out
+
+
+def _line(*parts: tuple) -> str:
+    """Parts joined by ` · `, the words of a part by spaces; an absent word or part leaves its space out."""
+    words = [" ".join(_plain(w) for w in p if w not in (None, "")) for p in parts]
+    return " · ".join(w for w in words if w)
+
+
+def _plain(v) -> str:
+    return str(int(v)) if isinstance(v, float) and v.is_integer() else str(v)
+
+
+def _saved_sources(pairs: list[tuple[str, str | None]], question: str) -> list[dict]:
+    """The scope's saved rows as sources (without `n`), the best `MAX_SAVED_ROWS` for the question."""
+    allowed: dict[str, set[str] | None] = {}
+    for key, run in pairs:  # a company or universe item allows any run; a run item only its own
+        if run is None:
+            allowed[key.upper()] = None
+        elif allowed.get(key.upper(), set()) is not None:
+            allowed.setdefault(key.upper(), set()).add(run)
+    names = company_names()
+    rows = []
+    for v in review_values(allowed):
+        name = names.get(v["company_id"].upper(), v["company_id"])
+        text = _line((name,), (v["field_id"],), (v["period_end"],), (v["value"], v["unit"]),
+                     (f"reviewed value, run {v['run_id']}",))
+        rows.append({"kind": "review_value", **v, "company_name": name, "text": text, "used": False})
+    for ids, facts in xbrl_facts(set(allowed)):
+        for f in facts:
+            text = _line((f.label or f.concept,), (f"FY{f.fiscal_year}" if f.fiscal_year else None, f.fiscal_period),
+                         (f.value, f.unit), (f"XBRL fact, {f.form}", f"filed {f.filed}" if f.filed else None))
+            rows.append({"kind": "xbrl_fact", "company_id": ids[0], "cik": f.cik, "concept": f.concept, "label": f.label,
+                         "fiscal_year": f.fiscal_year, "fiscal_period": f.fiscal_period, "period_end": f.period_end,
+                         "value": f.value, "unit": f.unit, "form": f.form, "filed": f.filed, "text": text,
+                         "used": False})
+    # the BM25 index cache is keyed by chunk ids: an id names its text
+    chunks = [DocumentChunk(chunk_id=f"{i}:{hashlib.sha256(r['text'].encode()).hexdigest()}", doc_id="saved", company_id=r["company_id"], doc_type=DocType.OTHER,
+                            text=r["text"], char_start=0, char_end=len(r["text"])) for i, r in enumerate(rows)]
+    picked = select_relevant_chunks(chunks, question.split(), max_chunks=MAX_SAVED_ROWS, require_hit=True,
+                                    fallback_to_all=False)
+    return [rows[int(c.chunk_id.split(":")[0])] for c in picked]
 
 
 def reap_stale_desk_turns(now: datetime | None = None) -> int:
@@ -170,10 +253,12 @@ async def run_turn(turn_id: int, llm: LLMClient) -> None:
 
     try:
         start("pick_sources")
-        keys = list(dict.fromkeys(k for kind, ref in scope for k in scope_companies(kind, ref)))
+        pairs = [(k, ref if kind == "run" else None) for kind, ref in scope for k in scope_companies(kind, ref)]
+        keys = list(dict.fromkeys(k for k, _ in pairs))
         chunks, docs = await asyncio.to_thread(_pick_sources, keys)
-        done({"companies": len(keys), "documents": len(docs)})
-        if not chunks:
+        saved = await asyncio.to_thread(_saved_sources, pairs, question)
+        done({"companies": len(keys), "documents": len(docs), "saved_rows": len(saved)})
+        if not chunks and not saved:
             for n in ("split", "search", "rank", "write"):
                 stages[n]["status"] = "skipped"
             stages["check"].update(status="done", ms=0, detail={"found": 0, "calculated": 0, "to_check": 1})
@@ -217,6 +302,7 @@ async def run_turn(turn_id: int, llm: LLMClient) -> None:
                             "doc_type": doc.doc_type.value, "chunk_id": c.chunk_id, "text": c.text,
                             "page": _page_for_offset(doc.page_breaks, c.char_start), "scores": scores.get(c.chunk_id, {}),
                             "used": False})
+        sources += [{"n": n, **r} for n, r in enumerate(saved, len(sources) + 1)]
 
         start("write")
         out = await model(DeskAnswer, _SYSTEM, _prompt(question, [(q, a or {}) for q, a in history], sources))
@@ -224,7 +310,11 @@ async def run_turn(turn_id: int, llm: LLMClient) -> None:
 
         start("check")
         answer = check_answer(out, {s["n"]: (s["text"], docs[passages[s["n"] - 1].doc_id].page_breaks,
-                                             passages[s["n"] - 1].char_start) for s in sources})
+                                             passages[s["n"] - 1].char_start) if s["kind"] == "report"
+                                    else (s["text"], [], 0) for s in sources})
+        kinds = {s["n"]: s["kind"] for s in sources}
+        for c in (c for s in answer["sentences"] for c in s["citations"]):
+            c["source_kind"] = kinds.get(c["source"])
         cited = {c["source"] for s in answer["sentences"] for c in s["citations"]}
         for s in sources:
             s["used"] = s["n"] in cited

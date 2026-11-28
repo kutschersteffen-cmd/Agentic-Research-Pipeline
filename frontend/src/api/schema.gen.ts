@@ -13589,6 +13589,12 @@ export interface components {
             name: string;
             /** Reports */
             reports: number;
+            /** Reviewed Values */
+            reviewed_values: number;
+            /** Xbrl First Year */
+            xbrl_first_year: number | null;
+            /** Xbrl Last Year */
+            xbrl_last_year: number | null;
         };
         /** DeskScopeIn */
         DeskScopeIn: {

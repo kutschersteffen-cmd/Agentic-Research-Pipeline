@@ -1,9 +1,9 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import { errorDetail } from "../../lib/barrier";
 import { OrbChat } from "../../components/argus/OrbChat";
 import { ScopeChips } from "../../components/argus/ScopeChips";
-import type { DeskChatSummary, DeskScopeItem } from "../../types";
+import type { DeskChatSummary, DeskCompanies, DeskScopeItem } from "../../types";
 
 export type DeskMode = "quick" | "thorough";
 
@@ -23,10 +23,26 @@ export function DeskStart() {
   const [mode, setMode] = useState<DeskMode>("quick");
   const [chats, setChats] = useState<DeskChatSummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState("");
+  const [companies, setCompanies] = useState<DeskCompanies["items"] | null>(null);
+  const latest = useRef(0); // only the newest search's answer is shown
 
   useEffect(() => {
     api.listDeskChats().then(setChats, (err) => setError(errorDetail(err as Error)));
   }, []);
+
+  useEffect(() => {
+    const n = ++latest.current;
+    api.listDeskCompanies(q).then(
+      (r) => { if (n === latest.current) setCompanies(r.items); },
+      (err) => { if (n === latest.current) setError(errorDetail(err as Error)); },
+    );
+  }, [q]);
+
+  const picked = (id: string) => scope.some((s) => s.kind === "company" && s.ref === id);
+  const toggle = (c: DeskCompanies["items"][number]) => setScope(picked(c.company_id)
+    ? scope.filter((s) => !(s.kind === "company" && s.ref === c.company_id))
+    : [...scope, { kind: "company", ref: c.company_id, label: c.name }]);
 
   const ask = async (question: string) => {
     try {
@@ -51,6 +67,25 @@ export function DeskStart() {
         </div>
       </OrbChat>
       {error && <p className="error-text" role="alert">{error}</p>}
+      <section className="desk-saved" aria-labelledby="desk-saved-h">
+        <h2 id="desk-saved-h">Saved company data</h2>
+        <input type="search" aria-label="Find a company" placeholder="Find a company" value={q} onChange={(e) => setQ(e.target.value)} />
+        {companies === null && <p className="muted" role="status">Loading…</p>}
+        {companies?.length === 0 && <p className="muted">No saved company matches.</p>}
+        <ul>
+          {companies?.map((c) => (
+            <li key={c.company_id}>
+              <label>
+                <input type="checkbox" checked={picked(c.company_id)} onChange={() => toggle(c)} />
+                {c.name}
+              </label>
+              <span className="muted desk-saved-counts">
+                {c.reports} reports · {c.reviewed_values} reviewed values{c.xbrl_first_year !== null && ` · XBRL facts ${c.xbrl_first_year}–${c.xbrl_last_year}`}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
       <section className="desk-recent" aria-labelledby="desk-recent-h">
         <h2 id="desk-recent-h">Recent chats</h2>
         {chats === null && !error && <p className="muted" role="status">Loading…</p>}

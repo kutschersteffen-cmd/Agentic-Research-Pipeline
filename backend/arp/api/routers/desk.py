@@ -26,8 +26,10 @@ from arp.research_desk.turn import (
     company_names,
     reap_stale_desk_turns,
     report_files,
+    review_values,
     run_turn,
     scope_companies,
+    xbrl_facts,
 )
 from arp.storage.safe_path import UnsafeIdentifierError, safe_id
 
@@ -95,6 +97,9 @@ class DeskCompany(BaseModel):
     company_id: str
     name: str
     reports: int
+    reviewed_values: int
+    xbrl_first_year: int | None
+    xbrl_last_year: int | None
 
 
 class DeskCompanies(BaseModel):
@@ -216,12 +221,27 @@ def _company_folder(key: str) -> bool:
 def list_companies(q: str = "", limit: int = Query(20, ge=1, le=100), user: Principal = Depends(_analyst)) -> dict:
     folder = get_settings().documents_dir
     names = company_names()
-    items = []
+    found: dict[str, dict] = {}  # upper-cased key -> counts; a report folder's spelling of the key comes first
+
+    def company(key: str) -> dict:
+        return found.setdefault(key.upper(), {"company_id": key, "reports": 0, "reviewed_values": 0,
+                                              "xbrl_first_year": None, "xbrl_last_year": None})
+
     for key in sorted(p.name for p in folder.iterdir()) if folder.is_dir() else ():
-        reports = len(report_files(key))
-        name = names.get(key.upper(), key)
-        if reports and (q.lower() in name.lower() or q.lower() in key.lower()):
-            items.append({"company_id": key, "name": name, "reports": reports})
+        company(key)["reports"] = len(report_files(key))
+    for v in review_values(None):
+        company(v["company_id"])["reviewed_values"] += 1
+    for ids, facts in xbrl_facts(None):
+        years = [f.fiscal_year for f in facts if f.fiscal_year is not None]
+        for c in map(company, ids if years else ()):
+            c["xbrl_first_year"] = min(years + [c["xbrl_first_year"] or min(years)])
+            c["xbrl_last_year"] = max(years + [c["xbrl_last_year"] or max(years)])
+    items = []
+    for c in found.values():
+        name = names.get(c["company_id"].upper(), c["company_id"])
+        if (c["reports"] or c["reviewed_values"] or c["xbrl_last_year"]) and (
+                q.lower() in name.lower() or q.lower() in c["company_id"].lower()):
+            items.append({**c, "name": name})
     items.sort(key=lambda c: c["name"].lower())
     return {"total": len(items), "items": items[:limit]}
 

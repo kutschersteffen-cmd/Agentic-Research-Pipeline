@@ -1,6 +1,10 @@
 import { useEffect, useRef } from "react";
 import type { DeskCitation, DeskSource } from "../../types";
 
+export const SOURCE_KIND_LABEL: Record<string, string> = {
+  report: "Report", upload: "Uploaded report", review_value: "Reviewed value", xbrl_fact: "XBRL fact",
+};
+
 /** One cited source beside the answer: where it is, the quote, whether the check found it, arrows to the other
  * citations. `×` or Esc closes it. */
 export function CitationPanel({ citations, at, sources, onMove, onClose }: {
@@ -21,10 +25,15 @@ export function CitationPanel({ citations, at, sources, onMove, onClose }: {
         <span className="desk-cite" aria-hidden="true">{c.source}</span>
         <div>
           <strong>{source?.company_name ?? "Unknown source"}</strong>
-          <div className="muted">{source?.filename}{c.page !== null && <> · Page {c.page}</>}</div>
+          <div className="muted">
+            {source?.kind === "review_value" ? `Run ${source.run_id}`
+              : source?.kind === "xbrl_fact" ? `${source.form} filed ${source.filed}`
+              : <>{source?.filename}{c.page !== null && <> · Page {c.page}</>}</>}
+          </div>
         </div>
         <button type="button" className="secondary" ref={close} aria-label="Close" onClick={onClose}>×</button>
       </div>
+      {c.source_kind && <p className="desk-kind">{SOURCE_KIND_LABEL[c.source_kind] ?? c.source_kind}</p>}
       <blockquote>{c.quote}</blockquote>
       <p className="desk-grounded" data-grounded={c.grounded}>{c.grounded ? "found word for word" : "not found in the source"}</p>
       <div className="desk-citation-nav">
