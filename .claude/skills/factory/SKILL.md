@@ -140,7 +140,7 @@ session `<dispatcher id>` with `send_message`: `<slug> <stage>: <PR url | blocke
    security review always `opus`; evidence review always `fable`; no label counts as `risk:high`. Hidden tests, evaluator and
    regression run on `opus`.
 5. **Merge gate:** nothing to start. If a review comment the PR's paths require is missing, tell the
-   owner `waiting: <review name>`. **Auto-merge** (`.claude/CLAUDE.md`, button mode) a `risk:low` or
+   owner `waiting: <review name>`. **Auto-merge** ([`AUTO-MERGE.md`](AUTO-MERGE.md)) a `risk:low` or
    `risk:normal` PR once every gate there is clean (its `Spec:` and `Rows:` lines must match the spec and slice
    on the board card and in the builder's prompt; else it goes to the owner), the matrix and the `Evidence review (factory)` both say
    `Head <current head>`, and the evidence-review session you started sent you its verdict itself (a
