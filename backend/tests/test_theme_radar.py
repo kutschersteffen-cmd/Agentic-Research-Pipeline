@@ -217,3 +217,33 @@ def test_radar_imports_no_model_client():
     """AC-26."""
     source = (Path(radar.__file__)).read_text()
     assert "arp.llm" not in source
+
+
+def test_split_and_merge_onto_one_theme_keep_one_candidate(tmp_path):
+    """Code review on #753: a SPLIT winner and a MERGE from the same prior must not share a radar_id, so the
+    theme keeps all its mentions and gets at most one candidate."""
+    store = TopicStateStore(tmp_path / "t")
+    weeks = [f"2026-W{w}" for w in range(40, 46)]
+    for i, week in enumerate(weeks[:-1]):
+        clusters = [TopicCluster(cluster_id=f"{t}{week[-2:]}", period=week, representative_label=t, mention_count=n)
+                    for t, n in (("p", 5), ("r", 3), ("z", 92))]
+        store.save_period(week, clusters)
+        store.save_lineage_events(week, [
+            LineageEvent(cluster_id=c.cluster_id, period=week,
+                         transition=LineageTransition.GROWTH if i else LineageTransition.BIRTH,
+                         prior_cluster_ids=[f"{c.cluster_id[0]}{weeks[i - 1][-2:]}"] if i else [], overlap_score=0.9)
+            for c in clusters])
+    store.save_period("2026-W45", [
+        TopicCluster(cluster_id="s45", period="2026-W45", representative_label="p", mention_count=20),
+        TopicCluster(cluster_id="m45", period="2026-W45", representative_label="m", mention_count=20),
+        TopicCluster(cluster_id="z45", period="2026-W45", representative_label="z", mention_count=60),
+    ])
+    store.save_lineage_events("2026-W45", [
+        LineageEvent(cluster_id="s45", period="2026-W45", transition=LineageTransition.SPLIT, prior_cluster_ids=["p44"], overlap_score=0.8),
+        LineageEvent(cluster_id="m45", period="2026-W45", transition=LineageTransition.MERGE, prior_cluster_ids=["p44", "r44"], overlap_score=0.6),
+        LineageEvent(cluster_id="z45", period="2026-W45", transition=LineageTransition.GROWTH, prior_cluster_ids=["z44"], overlap_score=0.9),
+    ])
+    themes, radar_of = radar._themes(store, weeks)
+    assert (radar_of["s45"], radar_of["m45"]) == ("p40", "m45")
+    assert themes["p40"]["history"][-1]["mention_count"] == 20
+    assert radar.eligible_cluster_ids(store, "2026-W45") == {"s45"}  # m45 is a new theme, but not a BIRTH

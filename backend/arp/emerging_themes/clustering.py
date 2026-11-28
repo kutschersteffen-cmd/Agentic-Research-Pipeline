@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from arp.emerging_themes.radar import SOURCE_CATEGORY
-from arp.schemas.emerging_themes import ExtractedTag, MentionSourceType, RawMention, TopicCluster
+from arp.schemas.emerging_themes import SOURCE_CATEGORY, ExtractedTag, MentionSourceType, RawMention, TopicCluster
 
 _MATCH_JACCARD_THRESHOLD = 0.5  # what counts as "the same rerun cluster" when scoring stability
 

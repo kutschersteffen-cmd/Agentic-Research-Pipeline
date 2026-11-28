@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 from statistics import mean, pstdev
 
-from arp.schemas.emerging_themes import EmergingThemeCandidate, LineageTransition, MentionSourceType, TopicCluster
+from arp.schemas.emerging_themes import SOURCE_CATEGORY, EmergingThemeCandidate, LineageTransition, TopicCluster
 from arp.storage.run_store import RunStore
 from arp.storage.topic_store import TopicStateStore
 
@@ -17,11 +17,6 @@ COOLING_Z = -1.0
 HISTORY_SCANS = 6
 
 SOURCE_CATEGORIES = ["news", "filings", "regulators", "research", "jobs"]
-SOURCE_CATEGORY = {
-    MentionSourceType.GDELT: "news",
-    MentionSourceType.EDGAR_FTS: "filings",
-    MentionSourceType.REGULATORY_RSS: "regulators",
-}
 _FLAG_ORDER = ["accelerating", "rising", "new", "steady", "cooling"]
 _DECISION_STATUS = {"promote": "promoted", "reject": "rejected", "disconfirm": "disconfirmed"}
 
@@ -52,6 +47,9 @@ def _walk(topic_store: TopicStateStore, periods: list[str]):
             prior: min(group, key=lambda c: (-events[c.cluster_id].overlap_score, -c.mention_count, c.cluster_id)).cluster_id
             for prior, group in splits.items()
         }
+        continued = {radar_of.get(p) for p in split_winners} | {
+            radar_of.get(e.prior_cluster_ids[0]) for e in events.values() if e.transition == LineageTransition.GROWTH and e.prior_cluster_ids
+        }  # themes a GROWTH or SPLIT winner carries on in this scan; a MERGE onto one of them starts a new theme
         for c in scan:
             e = events.get(c.cluster_id)
             rid = c.cluster_id
@@ -65,12 +63,14 @@ def _walk(topic_store: TopicStateStore, periods: list[str]):
                 if priors:
                     rid = min(priors, key=lambda x: (-x[0], x[1]))[1]
                     absorbed.update(r for _, r in priors if r != rid)
+                    if rid in continued or rid in by_scan.get(period, {}):
+                        rid = c.cluster_id
             radar_of[c.cluster_id] = rid
             by_scan.setdefault(period, {})[rid] = c
     return by_scan, totals, radar_of, absorbed
 
 
-def _themes(topic_store: TopicStateStore, periods: list[str]) -> tuple[dict, dict[str, str], set[str]]:
+def _themes(topic_store: TopicStateStore, periods: list[str]) -> tuple[dict, dict[str, str]]:
     """radar_id -> {flag, burst, share, baseline_share, first_period, last_period, last, history}."""
     by_scan, totals, radar_of, absorbed = _walk(topic_store, periods)
 
@@ -122,22 +122,25 @@ def _themes(topic_store: TopicStateStore, periods: list[str]) -> tuple[dict, dic
             "baseline_share": round(mu, 4), "first_period": seen[0], "last_period": seen[-1],
             "last": by_scan[seen[-1]][rid], "history": history,
         }
-    return themes, radar_of, absorbed
+    return themes, radar_of
 
 
 def eligible_cluster_ids(topic_store: TopicStateStore, period: str) -> set[str]:
     """Clusters of `period` to synthesize: every BIRTH, plus each accelerating or rising theme's cluster when the
     theme has no candidate yet."""
     periods = [p for p in topic_store.list_periods() if p <= period]
-    themes, radar_of, _ = _themes(topic_store, periods)
+    themes, radar_of = _themes(topic_store, periods)
     with_candidate = {radar_of[c.cluster_id] for c in topic_store.list_candidates() if c.cluster_id in radar_of}
     births = {e.cluster_id for e in topic_store.load_lineage_events(period) if e.transition == LineageTransition.BIRTH}
     eligible = set()
     for c in topic_store.load_period(period) or []:
         rid = radar_of[c.cluster_id]
         growing = rid in themes and themes[rid]["flag"] in ("accelerating", "rising") and rid not in with_candidate
-        if c.cluster_id in births or growing:
+        if c.cluster_id in births:
             eligible.add(c.cluster_id)
+        elif growing:
+            eligible.add(c.cluster_id)
+            with_candidate.add(rid)  # at most one cluster per growing theme
     return eligible
 
 
@@ -145,7 +148,7 @@ def build_radar(topic_store: TopicStateStore, run_store: RunStore) -> dict:
     periods = topic_store.list_periods()
     if not periods:
         return {"periods": [], "themes": [], "companies": []}
-    themes, radar_of, _ = _themes(topic_store, periods)
+    themes, radar_of = _themes(topic_store, periods)
     shown = periods[-HISTORY_SCANS:]
 
     latest: dict[str, EmergingThemeCandidate] = {}

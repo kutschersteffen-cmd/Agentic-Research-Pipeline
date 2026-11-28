@@ -46,13 +46,11 @@ def classify_lineage(
     centroid-similarity and classifies each transition as
     birth/growth/split/merge/death.
 
-    This is the check that makes 'emerging' mean genuinely *new*, not just
-    *large or active*: only a BIRTH (no lineage edge back to the prior
-    period) is eligible to become a candidate theme downstream -- see
-    `emerging_themes/pipeline.py`. GROWTH/SPLIT/MERGE clusters are a
-    maturing or restructuring theme the taxonomy library (or a prior
-    candidate) should already know about, and DEATH is recorded for the
-    history only, never emitted as a candidate.
+    A BIRTH (no lineage edge back to the prior period) is eligible to become
+    a candidate theme downstream; a GROWTH/SPLIT/MERGE cluster is only when
+    its theme is accelerating or rising and has no candidate yet -- see
+    `emerging_themes/radar.py::eligible_cluster_ids`. DEATH is recorded for
+    the history only, never emitted as a candidate.
     """
     if not prior_clusters:
         return [
