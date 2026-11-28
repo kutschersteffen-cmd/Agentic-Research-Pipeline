@@ -225,6 +225,9 @@ class CompanyMatch(BaseModel):
     verdict: MatchVerdict
     exposure_estimate: ExposureEstimate
     confidence: float = Field(ge=0.0, le=1.0)
+    calibrated_confidence: float | None = Field(
+        default=None, description="How often adjudicated calls at this raw confidence were right (calibration file); None without one."
+    )
     advocate: AgentOpinion | None = Field(
         default=None, description="None when a hard revenue number (catalogue or extracted) resolved the match and the debate was skipped."
     )

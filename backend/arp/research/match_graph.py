@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 from typing import TypedDict
 
@@ -308,11 +309,25 @@ async def _run_opposing_node(state: MatchState) -> dict:
     return {"opposing": opposing, "usages": state["usages"] + [usage]}
 
 
+def _calibrated_confidence(settings: Settings, confidence: float) -> float | None:
+    """The calibration file's rate for the bin of this raw confidence (spec theme-precision-scorecard, slice 2)."""
+    path = settings.confidence_calibration_path or settings.scorecards_dir / "confidence_calibration.json"
+    if not path.exists():
+        return None
+    try:
+        bins = json.loads(path.read_text())["bins"]
+        return next(b for b in bins if confidence >= b["low"])["rate"]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        logger.warning("Confidence calibration file %s is unreadable; raw confidence kept.", path)
+        return None
+
+
 async def _run_adjudicator_node(state: MatchState) -> dict:
     adjudication, usage = await run_adjudicator(
         state["company"].name, state["activity"], state["evidence"], state["advocate"], state["opposing"], state["llm"]
     )
     settings = state["settings"]
+    calibrated = _calibrated_confidence(settings, adjudication.confidence)
     passages = {c.chunk_id: c for c in state["evidence"]}
     threshold = settings.grounding_fuzzy_threshold
     grounded_citations = ground_citations(adjudication.citations, state["documents_by_id"], threshold, passages=passages)
@@ -322,7 +337,7 @@ async def _run_adjudicator_node(state: MatchState) -> dict:
     all_grounded = all(c.grounded for c in grounded_citations) if grounded_citations else False
     flagged = (
         adjudication.verdict == MatchVerdict.UNCERTAIN
-        or adjudication.confidence < settings.confidence_review_threshold
+        or (adjudication.confidence if calibrated is None else calibrated) < settings.confidence_review_threshold
         or (adjudication.verdict == MatchVerdict.INCLUDE and not all_grounded)
     )
     company, activity = state["company"], state["activity"]
@@ -346,6 +361,7 @@ async def _run_adjudicator_node(state: MatchState) -> dict:
         verdict=adjudication.verdict,
         exposure_estimate=adjudication.exposure_estimate,
         confidence=adjudication.confidence,
+        calibrated_confidence=calibrated,
         advocate=advocate,
         opposing=opposing,
         adjudicator_rationale=adjudication.adjudicator_rationale,
