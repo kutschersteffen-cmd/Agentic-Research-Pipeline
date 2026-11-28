@@ -696,3 +696,30 @@ def golden_set_funnel_tune(
         "holdout_recall": round(holdout_recall, 3), "holdout_positives": hc[1]}}
     path.write_text(json.dumps(data, indent=2) + "\n")
     typer.echo(f"Holdout recall {_shown(holdout_recall)} meets {min_recall}; wrote {theme.theme_id} to {path}.")
+
+
+@golden_set_app.command("calibrate")
+def golden_set_calibrate(
+    reports: list[Path] = typer.Option(..., "--report", help="A JSON report of `arp golden-set theme`; repeatable."),
+) -> None:
+    """Pools the tune confidence tables of theme reports into the confidence calibration file (holdout is ignored)."""
+    from datetime import UTC, datetime
+
+    bins = [{"low": low, "high": high, "calls": 0, "correct": 0, "rate": None} for low, high in _CONFIDENCE_BINS]
+    for report in reports:
+        tune = json.loads(report.read_text()).get("splits", {}).get("tune")
+        if tune is None:
+            typer.echo(f"{report} has no tune split.", err=True)
+            raise typer.Exit(1)
+        for b, t in zip(bins, tune["confidence"], strict=True):
+            b["calls"] += t["calls"]
+            b["correct"] += t["correct"]
+    for b in bins:
+        b["rate"] = _ratio(b["correct"], b["calls"]) if b["calls"] >= 5 else None
+        typer.echo(f"{b['low']:.2f}-{b['high']:.2f}: " + (f"rate {b['rate']:.3f} from {b['calls']} calls" if b["rate"] is not None
+                                                          else f"{b['calls']} calls, too few; raw confidence kept"))
+    settings = get_settings()
+    path = settings.confidence_calibration_path or settings.scorecards_dir / "confidence_calibration.json"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"created_at": datetime.now(UTC).isoformat(), "reports": [str(r) for r in reports],
+                                "bins": bins}, indent=2))
