@@ -501,6 +501,38 @@ def _score_split(labels: list[str], rows: list[dict], grounded: int, citations: 
     }
 
 
+def _theme_set(set_name: str, taxonomy_id: str | None, taxonomy_version: int | None, taxonomies_dir: Path | None):
+    """The activity exposure set and its taxonomy, as `golden-set theme` and `funnel-tune` resolve them; exit 1 on a
+    missing set, a risk set or a missing taxonomy."""
+    from arp.golden_set.exposure import load_set
+    from arp.storage.taxonomy_store import TaxonomyStore
+
+    set_dir = Path(__file__).resolve().parents[2] / "tests" / "golden" / "exposure" / set_name
+    if not (set_dir / "cases.json").exists():
+        set_dir = Path(set_name)
+    if not (set_dir / "cases.json").exists():
+        typer.echo(f"Golden set not found: {set_name}", err=True)
+        raise typer.Exit(1)
+    try:
+        golden = load_set(set_dir)
+    except ValueError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from None
+    if golden.kind == "risk":
+        typer.echo(f"Risk sets can't be scored yet: {golden.set_id}", err=True)
+        raise typer.Exit(1)
+    settings = get_settings()
+    if taxonomy_id is None:
+        taxonomy_id = f"tax_{golden.set_id}"
+        taxonomy = TaxonomyStore(set_dir / "taxonomies").get(taxonomy_id)
+    else:
+        taxonomy = TaxonomyStore(taxonomies_dir or settings.taxonomies_dir).get(taxonomy_id, taxonomy_version)
+    if taxonomy is None:
+        typer.echo(f"Taxonomy not found: {taxonomy_id}", err=True)
+        raise typer.Exit(1)
+    return golden, taxonomy
+
+
 @golden_set_app.command("theme")
 def golden_set_theme(
     set_name: str = typer.Option(..., "--set", help="Exposure set id under tests/golden/exposure/, or a directory holding cases.json."),
@@ -519,41 +551,18 @@ def golden_set_theme(
 
     from arp.cli._shared import _registry
     from arp.cli.theme import _CaseFiles
-    from arp.golden_set.exposure import load_set
     from arp.ingestion.registry import DocumentSourceRegistry
     from arp.research.pipeline import _match_company
     from arp.schemas.common import CompanyRef
     from arp.schemas.thematic import MatchVerdict
-    from arp.storage.taxonomy_store import TaxonomyStore
 
     if split not in ("tune", "holdout", "both"):
         typer.echo("--split must be one of tune, holdout, both", err=True)
         raise typer.Exit(2)
-    set_dir = Path(__file__).resolve().parents[2] / "tests" / "golden" / "exposure" / set_name
-    if not (set_dir / "cases.json").exists():
-        set_dir = Path(set_name)
-    if not (set_dir / "cases.json").exists():
-        typer.echo(f"Golden set not found: {set_name}", err=True)
-        raise typer.Exit(1)
-    try:
-        golden = load_set(set_dir)
-    except ValueError as exc:
-        typer.echo(str(exc), err=True)
-        raise typer.Exit(1) from None
-    if golden.kind == "risk":
-        typer.echo(f"Risk sets can't be scored yet: {golden.set_id}", err=True)
-        raise typer.Exit(1)
+    settings = get_settings()
+    golden, taxonomy = _theme_set(set_name, taxonomy_id, taxonomy_version, taxonomies_dir)
     if split == "tune" and (min_precision is not None or min_recall_core is not None):
         typer.echo("The gate needs the holdout split.", err=True)
-        raise typer.Exit(1)
-    settings = get_settings()
-    if taxonomy_id is None:
-        taxonomy_id = f"tax_{golden.set_id}"
-        taxonomy = TaxonomyStore(set_dir / "taxonomies").get(taxonomy_id)
-    else:
-        taxonomy = TaxonomyStore(taxonomies_dir or settings.taxonomies_dir).get(taxonomy_id, taxonomy_version)
-    if taxonomy is None:
-        typer.echo(f"Taxonomy not found: {taxonomy_id}", err=True)
         raise typer.Exit(1)
 
     splits = ["tune", "holdout"] if split == "both" else [split]
@@ -607,6 +616,86 @@ def golden_set_theme(
             failed = True
     if failed:
         raise typer.Exit(1)
+
+
+@golden_set_app.command("funnel-tune")
+def golden_set_funnel_tune(
+    set_name: str = typer.Option(..., "--set", help="Exposure set id under tests/golden/exposure/, or a directory holding cases.json."),
+    documents_dir: Path = typer.Option(None, "--documents-dir", help="Holds <case_id>/<doc_type>/<file> per case (default: the app's document sources)."),
+    taxonomy_id: str = typer.Option(None, "--taxonomy", help="Default: tax_<set_id>, latest, from <set dir>/taxonomies."),
+    taxonomy_version: int = typer.Option(None, "--taxonomy-version", help="Defaults to the latest version."),
+    taxonomies_dir: Path = typer.Option(None, "--taxonomies-dir", help="Taxonomy store directory for --taxonomy (default: configured)."),
+    min_recall: float = typer.Option(0.95, "--min-recall", help="Share of assessed positives the funnel must keep."),
+) -> None:
+    """Fits the theme funnel's t_rerank and t_entail on the set's tune half, checks them on its holdout half and,
+    only when the holdout recall meets --min-recall, writes them as the theme's tuned entry. No LLM call."""
+    from datetime import UTC, datetime
+
+    from arp.cli._shared import _registry
+    from arp.cli.theme import _CaseFiles
+    from arp.ingestion.registry import DocumentSourceRegistry
+    from arp.research.funnel import funnel_query, pair_scores
+    from arp.research.funnel_thresholds import _DEFAULT_PATH, thresholds_for
+    from arp.research.match_graph import _funnel_content_store
+    from arp.schemas.common import CompanyRef
+
+    settings = get_settings()
+    golden, taxonomy = _theme_set(set_name, taxonomy_id, taxonomy_version, taxonomies_dir)
+    theme = taxonomy.theme
+    path = settings.funnel_thresholds_path or _DEFAULT_PATH
+    thresholds = thresholds_for(theme.theme_id, path)
+    registry = DocumentSourceRegistry([_CaseFiles(documents_dir)]) if documents_dir is not None else _registry()
+    store = _funnel_content_store(settings)
+    scored: dict[str, list] = {"tune": [], "holdout": []}  # (label, (R, D) per activity, or None: not assessed)
+    for case in (c for c in golden.cases if c.split in scored):
+        docs = asyncio.run(registry.fetch_all(CompanyRef(company_id=case.case_id, name=case.company, isin=case.isin)))
+        try:
+            pairs = [pair_scores(docs, a, thresholds, store, funnel_query(theme, a)) for a in theme.activities] if docs else None
+        except Exception as exc:  # noqa: BLE001 - any model failure ends the tune with nothing written
+            typer.echo(f"The funnel models could not run: {exc}", err=True)
+            raise typer.Exit(1) from None
+        scored[case.split].append((case.label, pairs))
+
+    def kept(pairs, tr, te):  # the funnel's own pass rule
+        return any(p is not None and (p[0] is None or (p[0] >= tr and p[1] is not None and p[1] >= te)) for p in pairs)
+
+    def counts(name, tr, te):  # kept positives, assessed positives, kept `not`, assessed `not`
+        pos = [p for label, p in scored[name] if p is not None and label != "not"]
+        neg = [p for label, p in scored[name] if p is not None and label == "not"]
+        return sum(kept(p, tr, te) for p in pos), len(pos), sum(kept(p, tr, te) for p in neg), len(neg)
+
+    def block(name, c):
+        not_assessed = sum(p is None for _, p in scored[name])
+        typer.echo(f"{name}: assessed positives {c[1]}, assessed not {c[3]}, not assessed {not_assessed}")
+
+    tune_pairs = [p for _, ps in scored["tune"] if ps for p in ps if p is not None]
+    fits = [(counts("tune", tr, te), tr, te)
+            for tr in {p[0] for p in tune_pairs if p[0] is not None} for te in {p[1] for p in tune_pairs if p[1] is not None}]
+    good = [f for f in fits if f[0][1] and f[0][0] / f[0][1] >= min_recall]
+    best = min(good, key=lambda f: (f[0][2], -f[0][0], f[2], f[1]), default=None)
+    block("tune", counts("tune", 0.0, 0.0))
+    if best is None:
+        typer.echo(f"No thresholds keep {min_recall} of tune positives; thresholds not written.")
+        raise typer.Exit(1)
+    tc, tr, te = best
+    hc = counts("holdout", tr, te)
+    holdout_recall = hc[0] / hc[1] if hc[1] else None
+    typer.echo(f"fitted: t_rerank {tr:.3f}, t_entail {te:.3f}, k1 {int(thresholds['k1'])}, k2 {int(thresholds['k2'])}\n"
+               f"tune recall: {_shown(tc[0] / tc[1])} ({tc[0]}/{tc[1]})\n"
+               f"tune not kept: {_shown(_ratio(tc[2], tc[3]))} ({tc[2]}/{tc[3]})")
+    block("holdout", hc)
+    typer.echo(f"holdout recall: {_shown(holdout_recall)} ({hc[0]}/{hc[1]})\n"
+               f"holdout not kept: {_shown(_ratio(hc[2], hc[3]))} ({hc[2]}/{hc[3]})")
+    if holdout_recall is None or holdout_recall < min_recall:
+        typer.echo(f"Holdout recall {_shown(holdout_recall)} is below {min_recall}; thresholds not written.")
+        raise typer.Exit(1)
+    data = json.loads(path.read_text())
+    data[theme.theme_id] = {"k1": thresholds["k1"], "k2": thresholds["k2"], "t_rerank": tr, "t_entail": te, "tuned": {
+        "set_id": golden.set_id, "taxonomy_id": taxonomy.taxonomy_id, "taxonomy_version": taxonomy.version,
+        "created_at": datetime.now(UTC).isoformat(), "min_recall": min_recall, "tune_recall": round(tc[0] / tc[1], 3),
+        "holdout_recall": round(holdout_recall, 3), "holdout_positives": hc[1]}}
+    path.write_text(json.dumps(data, indent=2) + "\n")
+    typer.echo(f"Holdout recall {_shown(holdout_recall)} meets {min_recall}; wrote {theme.theme_id} to {path}.")
 
 
 @golden_set_app.command("calibrate")
