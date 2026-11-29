@@ -151,6 +151,26 @@ class ThemeDefinition(BaseModel):
     thresholds: list[Threshold] = Field(default_factory=list)
     checklist_report: dict[str, dict[str, Literal["found", "not_in_source"]]] = Field(default_factory=dict)
     created_at: str = Field(default_factory=now_iso)
+    kind: Literal["activity", "risk"] = "activity"
+    risk_terms: list[str] = Field(default_factory=list)
+
+
+class RiskDisclosure(BaseModel):
+    term: str
+    quote: str
+    doc_id: str
+    page: int | None = None
+    where: Literal["risk_section", "document"]
+
+
+class RiskAssessment(BaseModel):
+    company_id: str
+    name: str
+    label: Literal["exposed_disclosed", "exposed_undisclosed", "not_exposed", "not_assessed"]
+    channels: list[str]
+    disclosure: RiskDisclosure | None
+    mitigation: Literal["stated", "none_stated"] | None
+    mitigation_quotes: list[str] = Field(default_factory=list)
 
 
 class ExposureEstimate(StrEnum):

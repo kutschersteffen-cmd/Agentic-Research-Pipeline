@@ -27,10 +27,11 @@ from arp.research.rd_exposure.resolver import RDResolverContext
 from arp.research.revenue_exposure.catalogue import by_company as catalogue_by_company
 from arp.research.revenue_exposure.catalogue import load_catalogue
 from arp.research.revenue_exposure.resolver import RevenueResolverContext
+from arp.research.risk_mode import build_risk_theme, create_risk_theme_run
 from arp.research.taxonomy_schema import THEME_NOT_ALLOWED, ThemeRunRefused, released_run_schema
 from arp.schemas.common import CompanyRef
 from arp.schemas.revenue_exposure import ActivityCatalogueMapping, MetricExposure
-from arp.schemas.thematic import ThemeDefinition
+from arp.schemas.thematic import RiskAssessment, ThemeDefinition
 from arp.storage.run_store import RunStore
 from arp.storage.taxonomy_store import TaxonomyStore
 
@@ -182,6 +183,42 @@ async def start_theme_run(
     }
 
 
+
+class RiskRunRequest(BaseModel):
+    topic: str
+    search_terms: list[str]
+    companies: list[CompanyRef] | None = None
+    universe_path: str | None = None
+    batch: bool = False
+
+
+@router.post("/risk-runs")
+async def start_risk_run(
+    req: RiskRunRequest,
+    settings: Settings = Depends(settings_dep),
+    run_store: RunStore = Depends(get_run_store),
+    registry: DocumentSourceRegistry = Depends(get_registry),
+) -> dict:
+    """The stable entry point Theme Radar 21c calls (theme-risk-mode): keys change only through a spec naming 21c."""
+    settings = batch_settings(settings, req.batch)
+    companies = req.companies or (load_saved_universe(req.universe_path, settings) if req.universe_path else None)
+    if not companies:
+        raise HTTPException(400, "Provide either `companies` or `universe_path`.")
+    try:
+        build_risk_theme(req.topic, req.search_terms)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    async def _run(run_id: str, llm, verifier_llm) -> None:
+        theme = ThemeDefinition.model_validate_json((run_store.run_dir(run_id) / "theme.json").read_text())
+        await execute_theme_run(run_id, theme, companies, llm=llm, verifier_llm=verifier_llm, registry=registry,
+                                settings=settings, run_store=run_store)
+
+    run_id = schedule_llm_run(
+        create_fn=lambda: create_risk_theme_run(req.topic, req.search_terms, companies, settings, run_store),
+        run=_run, settings=settings if req.batch else None, run_store=run_store,
+    )
+    return {"run_id": run_id, "theme_id": run_store.load_manifest(run_id).params["theme_id"], "company_count": len(companies)}
 
 
 @router.get("/runs/{run_id}/results")
@@ -371,3 +408,21 @@ def get_company_exposure(run_id: str, run_store: RunStore = Depends(get_run_stor
             "activities": [{**a, **{k: _r4(a[k]) for k in keys}} for a in r["activities"]],
         }) for r in rows
     ])
+
+
+class ThemeRisk(BaseModel):
+    topic: str
+    counts: dict[str, int]
+    results: list[RiskAssessment]
+
+
+@router.get("/runs/{run_id}/risk", response_model=ThemeRisk)
+def get_theme_risk(run_id: str, run_store: RunStore = Depends(get_run_store)) -> ThemeRisk:
+    manifest = run_store.load_manifest(run_id)
+    if manifest is None or manifest.run_type != "theme" or manifest.params.get("mode") != "risk":
+        raise HTTPException(404, "Not a risk run.")
+    results = [RiskAssessment.model_validate(row["risk"]) for row in run_store.read_results(run_id) if "risk" in row]
+    counts = dict.fromkeys(("exposed_disclosed", "exposed_undisclosed", "not_exposed", "not_assessed"), 0)
+    for r in results:
+        counts[r.label] += 1
+    return ThemeRisk(topic=manifest.params.get("topic", ""), counts=counts, results=results)

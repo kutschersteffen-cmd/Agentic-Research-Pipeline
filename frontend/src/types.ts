@@ -23,6 +23,8 @@ export type RunFailure = Served<S["RunFailure"]>;
 export type SimulatedObservation = Served<S["DataPointObservation"]>;
 export type DocumentPassages = Served<S["DocumentPassages"]>;
 export type WaitingCounts = Served<S["WaitingCounts"]>;
+/** A risk theme run's results (`GET /api/themes/runs/{run_id}/risk`). */
+export type ThemeRisk = Served<S["ThemeRisk"]>;
 /** One row of the Agent screen's inbox (`GET /api/agent/inbox`). */
 export type InboxRow = Served<S["InboxRow"]>;
 /** One ask in an Agent screen ask thread (`GET /api/agent/asks`, `POST /api/agent/asks`). */
