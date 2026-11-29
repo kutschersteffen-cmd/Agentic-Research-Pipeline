@@ -224,6 +224,7 @@ export interface CompanyMatch {
   verdict: "include" | "exclude" | "uncertain";
   exposure_estimate: "pure_play" | "significant" | "minor" | "none";
   confidence: number;
+  calibrated_confidence?: number | null;
   advocate?: AgentOpinion | null;
   opposing?: AgentOpinion | null;
   adjudicator_rationale: string;
@@ -3015,6 +3016,7 @@ export type SignalComparison = Served<S["Comparison"]>;
 export type ThemeLayerRow = Served<S["ThemeLayerRow"]>;
 
 export type ThemeLayers = Served<S["ThemeLayers"]>;
+export type RunQuality = Served<S["RunQuality"]>;
 
 /** /api/value-chain: the input-output explorer. */
 export type VcStatus = Served<S["ValueChainStatus"]>;
