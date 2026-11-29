@@ -14,6 +14,13 @@ class MentionSourceType(StrEnum):
     REGULATORY_RSS = "regulatory_rss"  # Fed/ECB/BoE/FCA press releases + SEC rule releases
 
 
+SOURCE_CATEGORY = {
+    MentionSourceType.GDELT: "news",
+    MentionSourceType.EDGAR_FTS: "filings",
+    MentionSourceType.REGULATORY_RSS: "regulators",
+}
+
+
 class RawMention(BaseModel):
     """One raw hit from an Ingest-layer source -- a GDELT article, an EDGAR
     full-text-search filing excerpt, or a regulatory RSS item. Deliberately
@@ -127,7 +134,7 @@ class ExtractedTag(BaseModel):
 
 
 class LineageTransition(StrEnum):
-    BIRTH = "birth"  # no lineage edge back to the prior period -- the only transition eligible to become a candidate
+    BIRTH = "birth"  # no lineage edge back to the prior period -- always eligible to become a candidate (growing themes too: radar.py)
     GROWTH = "growth"  # continues a prior-period cluster, larger
     SPLIT = "split"  # a prior-period cluster fragmented into this one plus others
     MERGE = "merge"  # multiple prior-period clusters converged into this one
@@ -148,6 +155,7 @@ class TopicCluster(BaseModel):
     company_ids: list[str] = Field(default_factory=list, description="Distinct companies resolved from this cluster's member mentions.")
     mention_count: int = 0
     source_types: list[MentionSourceType] = Field(default_factory=list)
+    source_counts: dict[str, int] = Field(default_factory=dict, description="Mentions per source category (news, filings, regulators, research, jobs); {} for clusters saved before it existed.")
     centroid: list[float] = Field(default_factory=list, description="Mean embedding vector of member tags, for lineage/centroid-similarity linking.")
     stability_score: float = Field(default=0.0, ge=0.0, le=1.0, description="Fraction of reseeded clustering reruns in which this cluster's membership held together -- the pre-LLM stability gate (clustering.py), distinct from novelty below.")
 
@@ -389,7 +397,7 @@ class EmergingThemeCandidate(BaseModel):
     theme_id: str = Field(default_factory=lambda: new_id("emergtheme"))
     theme_name: str
     description: str = ""
-    first_detected_date: str = Field(description="Date this cluster's underlying signal was first classified as a BIRTH (no lineage back).")
+    first_detected_date: str = Field(description="Scan date of the cluster this candidate was synthesized from (a BIRTH, or a growing theme's cluster).")
     signal_velocity: float = Field(description="Copied from TopicCluster.velocity -- see scoring.py::compute_velocity for what this ratio means.")
     breadth: float = Field(default=0.0, ge=0.0, le=1.0, description="Copied from TopicCluster.breadth.")
     persistence: int = Field(default=0, description="Copied from TopicCluster.persistence -- always 0 at first promotion; see TopicCluster's docstring.")
@@ -439,6 +447,43 @@ class EmergingThemeCandidate(BaseModel):
     cluster_id: str
     run_id: str
     created_at: str = Field(default_factory=now_iso)
+
+
+class RadarCandidateRef(BaseModel):
+    run_id: str
+    theme_id: str
+
+
+class RadarHistoryEntry(BaseModel):
+    period: str
+    mention_count: int
+    share: float
+    burst: float
+
+
+class RadarTheme(BaseModel):
+    """One theme on the Theme Radar (spec theme-radar-screen); built by emerging_themes/radar.py::build_radar."""
+
+    radar_id: str
+    label: str
+    flag: Literal["accelerating", "rising", "new", "steady", "cooling"]
+    burst: float
+    share: float
+    baseline_share: float
+    first_period: str
+    last_period: str
+    status: Literal["none", "candidate", "under_review", "promoted", "rejected", "disconfirmed"]
+    candidate: RadarCandidateRef | None
+    source_mix: dict[str, int]
+    company_count: int
+    labels: list[str]
+    history: list[RadarHistoryEntry]
+
+
+class RadarResponse(BaseModel):
+    periods: list[str]
+    themes: list[RadarTheme]
+    companies: list[dict] = Field(default_factory=list)
 
 
 class EmergingThemesScheduleConfig(BaseModel):
