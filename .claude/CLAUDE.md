@@ -24,77 +24,10 @@ Branch off `main` when starting work. If a branch was created from anything else
 
 ## Plugins
 
-`.claude/settings.json` declares seven marketplaces and enables a plugin from each. Neither
-entry does any fetching: `extraKnownMarketplaces` only *declares* a marketplace, and
-`enabledPlugins` only flips a plugin on once it is installed. So each collaborator has to
-register every marketplace and run every install once themselves:
-
-```
-claude plugin marketplace add DietrichGebert/ponytail
-claude plugin marketplace add nextlevelbuilder/ui-ux-pro-max-skill
-claude plugin marketplace add pbakaus/impeccable
-claude plugin install ponytail@ponytail
-claude plugin install ui-ux-pro-max@ui-ux-pro-max-skill
-claude plugin install impeccable@impeccable
-```
-
-The `marketplace add` lines are the step that is easy to miss. Skip them and the install
-fails with `Plugin "ponytail" not found in marketplace "ponytail"` — which reads as if the
-plugin were missing, when really the marketplace was never cloned. `claude plugin marketplace
-list` printing `No marketplaces configured` confirms that case.
-
-A `SessionStart` hook (`.claude/hooks/install-plugins.sh`, wired up in `settings.json`) now
-runs those commands for you. It is idempotent — it skips anything already installed and
-prints nothing — and it always exits 0, so a failure never blocks session start. It exists
-mainly for cloud sessions (claude.ai/code and the mobile **Code** tab), which get a fresh
-container every time and cannot run `/plugin` at all. Running the commands by hand is still
-fine, and still the faster path on a local machine.
-
-Hooks load at session start, so start a new session after installing before expecting
-ponytail to take effect. That applies to the hook too: it installs the plugins during startup,
-after the plugin registry has already been read, so the skills it fetches become selectable in
-the *following* session. For cloud sessions each new session is a fresh container, which means
-the first one after a container boot pays the install and the skills are live from then on. To
-have them ready in the very first session instead, run the same commands from the cloud
-environment's setup script, which runs before the session starts.
-
-- **ponytail** — "lazy senior dev mode". Its hooks run on `SessionStart`, `SubagentStart`
-  and `UserPromptSubmit`, and require `node` on `PATH`.
-- **ui-ux-pro-max** — UI/UX design intelligence (styles, palettes, typography, charts,
-  per-stack guidelines). Skills only, no hooks; its scripts run on demand and need `python3`.
-- **impeccable** — frontend design fluency: one skill with sub-commands (`/impeccable:impeccable
-  polish`, `audit`, `critique`, …) plus anti-pattern detection. Its hooks run on `SessionStart`,
-  `PostToolUse` (Edit/Write) and `Stop`.
-
-`settings.json` also enables three more plugins, which the same hook installs. By hand:
-
-```
-claude plugin marketplace add ayghri/i-have-adhd
-claude plugin marketplace add forrestchang/andrej-karpathy-skills
-claude plugin marketplace add blader/humanizer
-claude plugin install i-have-adhd@i-have-adhd
-claude plugin install andrej-karpathy-skills@karpathy-skills
-claude plugin install humanizer@humanizer
-```
-
-- **i-have-adhd** — ADHD-friendly output: next action first, numbered steps, no tangents.
-  `/i-have-adhd`. Always-on here: `install-plugins.sh` creates `~/.claude/.i-have-adhd-always`
-  every session, so the plugin's own `SessionStart` hook loads the full ruleset. Say "stop adhd
-  mode" to turn it off for one session; delete the `touch` line in the hook to opt out for good.
-- **andrej-karpathy-skills** — the `karpathy-guidelines` skill: think before coding, simplicity
-  first, surgical changes, goal-driven execution. Skill only.
-- **humanizer** — rewrites AI-sounding text so it reads naturally. `/humanizer:humanizer`.
-  Skill only.
-
-And one more, the same way:
-
-```
-claude plugin marketplace add obra/superpowers-marketplace
-claude plugin install superpowers@superpowers-marketplace
-```
-
-- **superpowers** — development workflow skills: brainstorming, writing plans, TDD,
-  systematic debugging, worktrees. Its `SessionStart` hook loads `using-superpowers`.
+`.claude/settings.json` enables seven plugins: ponytail, ui-ux-pro-max, impeccable, i-have-adhd,
+andrej-karpathy-skills, humanizer and superpowers. The `SessionStart` hook
+`.claude/hooks/install-plugins.sh` installs them; skills it fetches are live from the next session.
+Installing by hand, what each plugin does and the `not found in marketplace` fix: `docs/AGENT_SETUP.md`.
 
 ## Which plugin does what
 
@@ -138,32 +71,9 @@ The owner answers by tapping buttons, not by typing. Every question to the owner
 - The question must stand alone: say what was found and what is being decided, since earlier chat
   may be hidden while the buttons are open.
 - A spec or plan is still shown as an artifact first; the buttons collect the verdict.
-- Auto-merge, no tap, for `risk:low` and `risk:normal`: only the factory dispatcher merges
-  (`merge_pull_request`, `merge_method: merge`, `expectedHeadSha` the head it read every gate on; if the
-  head moved, it reads them again), also when the PR is behind `main`, once all of these hold on that head:
-  1. no changed file is in the steward table's `risk:high` row or under `docs/superpowers/specs/`,
-     whatever the label;
-  2. every required check is green;
-  3. hidden rows: the PR's `Spec:` and `Rows:` lines match the spec and slice the dispatcher started its
-     builder for (its board card and that session's prompt are the record); if not, this gate fails.
-     A `Rows:` line, if present, lists exactly the rows of one slice in the spec's `## Slices`.
-     The PR owes that slice's rows, or with a `Spec:` line and no `Rows:` line all the spec's rows, or with
-     no `Spec:` line none. If the rows it owes include `holdout` rows, the `Holdout acceptance` log has a
-     result line for each of them and every result line ends in pass; if they include none and it has a
-     `Spec:` line, the log shows the own-rows run for it printing `holdout rows: 0` or `holdout: nothing to
-     run` (a skipped run does not count). A PR with
-     `Refs #<n>` to a `Nightly Holdout failed` issue ran all 6 shards green, or, if the check skipped, its
-     linked manual `holdout.yml` run on that head is green;
-  4. each review its paths require is there for that head's code, posted by a session the dispatcher
-     started for it (its events show the post), with no open blocking finding, no `factory:blocked`
-     label and no review thread waiting on the PR's agent: `Code review (factory)`; `UI review (factory)`
-     when it touches `frontend/src/**`; when the spec has `evaluator` rows, an `Acceptance matrix
-     (evaluator)` with an `Evidence review (factory)` that says `Verdict: pass`;
-  5. GitHub shows it mergeable, with no conflict; if it refuses the merge as out of date, the dispatcher
-     asks the builder to merge `origin/main` in and reads the gates again once green.
-  It then tells the owner one line: PR, title, risk label, short SHA, plus `main has failing hidden tests:
-  issue #<n>` while a `Nightly Holdout failed` issue is open. If `main` goes red afterwards, the Main guard
-  opens a revert PR. Any other PR is the owner's to merge on GitHub, unless a rule below covers it.
+- Auto-merge, no tap, for `risk:low` and `risk:normal`: only the factory dispatcher merges, once every
+  gate in `.claude/skills/factory/AUTO-MERGE.md` holds on the PR's head. Any other PR is the owner's to
+  merge on GitHub, unless a rule below covers it.
 - `risk:high`: unchanged, the owner merges it on GitHub; no agent merges it.
 - Agents never approve a PR and never lower a risk label.
 - Holdout PR: the test-writer session merges its own PR in the holdout repo, no tap, once that PR's check
@@ -228,30 +138,13 @@ Atlas: https://claude.ai/artifact/HiK8Umom2NheYkkQFFjRau
 The Atlas page shows the graph, the wiki, the notes and the graph report in one place, on a laptop or a
 phone. `/context-refresh --atlas-only` republishes it daily, `/context-refresh` weekly with the wiki PR.
 
-Add this to the cloud environment's setup script. The weekly scheduled `/context-refresh` needs it to update
-the wiki: the OpenWiki MCP server starts before the session hook's background install, so without it the
-`openwiki_*` tools never load in a fresh scheduled container. Otherwise it is optional and only has graphify
-and OpenWiki ready in the first session:
-
-```
-pip install graphifyy==0.9.92 && npm i -g openwiki@0.7.2
-```
-
-**Open the repo in Obsidian** (laptop): run `bash scripts/vault.sh`, which downloads last night's graph
-and exports it to `graphify-out/obsidian/`, then open the repo root as a vault. The wiki, the graph
-export and `notes/` are all in it; `[[...]]` links in notes resolve against the repo root.
-
-## Invoking skills
-
-The `/` autocomplete menu is a terminal-only feature. In cloud sessions — claude.ai/code and
-the mobile **Code** tab — the composer is a plain chat box with no picker, so type the skill
-name (`/graphify`) and send it, or just describe what you want and let the description trigger
-it. Plugin skills are namespaced: `/ponytail:ponytail-review`, `/ui-ux-pro-max:design`.
+Cloud setup-script line for OpenWiki and graphify, the Obsidian vault, and how to type skills in a
+cloud session: `docs/AGENT_SETUP.md`.
 
 ## Matt Pocock skills
 
-Six skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, upstream
-`49dd158`) are copied into `.claude/skills/`, not installed as a plugin, so they can be edited
+Ten skills from [mattpocock/skills](https://github.com/mattpocock/skills) (MIT, upstream
+`49dd158`; the last four `bbadaa6`) are copied into `.claude/skills/`, not installed as a plugin, so they can be edited
 and don't duplicate superpowers. Local edit: `handoff` and `improve-codebase-architecture` save to
 `docs/handoffs/` and `docs/architecture-reviews/` instead of `/tmp`, so cloud sessions keep them.
 Keep that edit when re-copying from upstream.
@@ -260,23 +153,18 @@ Keep that edit when re-copying from upstream.
 - `research` — answer a question from primary sources, saved as a cited Markdown file.
 - `codebase-design` — deep-module vocabulary; `/improve-codebase-architecture` builds on it.
 - `handoff` — `/handoff` writes a handoff doc for the next session.
-- `grilling` — only as the interview step of `/improve-codebase-architecture`. For planning,
-  `superpowers:brainstorming` still owns the phase.
+- `grilling` — the interview step of `/improve-codebase-architecture`, and in the factory spec stage
+  after brainstorming. For planning, `superpowers:brainstorming` still owns the phase.
+- `grill-with-docs` — `/grill-with-docs` by hand: `grilling` plus `domain-modeling` in one session.
+- `spec-review` (upstream `code-review`, renamed so it does not shadow the built-in `/code-review`) —
+  two parallel reviewers: Standards and Spec. The factory review stage runs it.
+- `writing-for-agents` — how to write skills and CLAUDE.md; use it when editing either.
+- `software-factory` (upstream beta) — factory design vocabulary and the five questions per task.
 
 ## Mods
 
-Three mods live in `.claude/mods/`. The repo root is a plugin marketplace
-(`.claude-plugin/marketplace.json`, name `arp-mods`), and `install-plugins.sh` installs the mods
-from it like the plugins above, so they are live from the session after the one that installed
-them. They are read straight from `.claude/mods/`: after editing one, run `/reload-plugins`. By hand:
-
-```
-claude plugin marketplace add .
-claude plugin install runs-pane@arp-mods
-claude plugin install test-guard@arp-mods
-claude plugin install token-usage@arp-mods
-```
-
+Three mods live in `.claude/mods/`, installed by the same hook from the repo's own marketplace
+(`arp-mods`). After editing one, run `/reload-plugins`; installing by hand: `docs/AGENT_SETUP.md`.
 Keep them out of `.claude/skills/`: a trusted workspace would load them from there a second time.
 
 - `test-guard` — toast + status line when an edit under `backend/tests/` or `frontend/tests/`

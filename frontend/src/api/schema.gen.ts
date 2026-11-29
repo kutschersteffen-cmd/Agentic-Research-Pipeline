@@ -1652,6 +1652,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/desk/turns/{turn_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Turn Events
+         * @description Server-sent events: every stage record, then each one that changes (polled every 0.5 s, no connection held
+         *     between polls), then `end` once the turn is no longer running.
+         */
+        get: operations["turn_events_api_desk_turns__turn_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/discovery/events": {
         parameters: {
             query?: never;
@@ -7870,6 +7891,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/themes/risk-runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Risk Run
+         * @description The stable entry point Theme Radar 21c calls (theme-risk-mode): keys change only through a spec naming 21c.
+         */
+        post: operations["start_risk_run_api_themes_risk_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/themes/runs": {
         parameters: {
             query?: never;
@@ -7881,6 +7922,26 @@ export interface paths {
         put?: never;
         /** Start Theme Run */
         post: operations["start_theme_run_api_themes_runs_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/runs/{run_id}/exposure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Company Exposure
+         * @description One row per company of a theme run: revenue share, momentum, tier and role; computed on read.
+         */
+        get: operations["get_company_exposure_api_themes_runs__run_id__exposure_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -7900,6 +7961,26 @@ export interface paths {
          *     known at `as_of`), Layer 3 (no data yet) and score S per company; computed on read.
          */
         get: operations["get_theme_layers_api_themes_runs__run_id__layers_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/runs/{run_id}/quality": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Theme Quality
+         * @description The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`).
+         */
+        get: operations["get_theme_quality_api_themes_runs__run_id__quality_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -7951,6 +8032,23 @@ export interface paths {
         };
         /** Get Theme Review Queue */
         get: operations["get_theme_review_queue_api_themes_runs__run_id__review_queue_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/themes/runs/{run_id}/risk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Theme Risk */
+        get: operations["get_theme_risk_api_themes_runs__run_id__risk_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -12026,6 +12124,63 @@ export interface components {
             /** Traceback */
             traceback: string | null;
         };
+        /** CompanyExposure */
+        CompanyExposure: {
+            /** Rows */
+            rows: components["schemas"]["CompanyExposureRow"][];
+            /** Run Id */
+            run_id: string;
+            thresholds: components["schemas"]["ExposureThresholds"];
+        };
+        /** CompanyExposureActivity */
+        CompanyExposureActivity: {
+            /** Activity Id */
+            activity_id: string;
+            /** Activity Name */
+            activity_name: string;
+            /** Basis */
+            basis: string | null;
+            /** Relation */
+            relation: string | null;
+            /** Role */
+            role: string | null;
+            /** Share */
+            share: number | null;
+            /** Share High */
+            share_high: number | null;
+            /** Share Low */
+            share_low: number | null;
+            /** Verdict */
+            verdict: string;
+        };
+        /** CompanyExposureRow */
+        CompanyExposureRow: {
+            /** Activities */
+            activities: components["schemas"]["CompanyExposureActivity"][];
+            /** Company Id */
+            company_id: string;
+            /** Momentum */
+            momentum: number | null;
+            /** Momentum Band */
+            momentum_band: string | null;
+            momentum_signals: components["schemas"]["MomentumSignals"];
+            /** Name */
+            name: string;
+            /** Needs Check */
+            needs_check: boolean;
+            /** Role */
+            role: string | null;
+            /** Share */
+            share: number | null;
+            /** Share Basis */
+            share_basis: string | null;
+            /** Share High */
+            share_high: number | null;
+            /** Share Low */
+            share_low: number | null;
+            /** Tier */
+            tier: string;
+        };
         /** CompanyFactRow */
         CompanyFactRow: {
             /** Basis */
@@ -14321,6 +14476,15 @@ export interface components {
              */
             share: number;
         };
+        /** ExposureThresholds */
+        ExposureThresholds: {
+            /** Majority */
+            majority: number;
+            /** Partial */
+            partial: number;
+            /** Pure Play */
+            pure_play: number;
+        };
         /**
          * FactStatus
          * @enum {string}
@@ -16017,6 +16181,15 @@ export interface components {
              * @enum {string}
              */
             type: "metric_tilt";
+        };
+        /** MomentumSignals */
+        MomentumSignals: {
+            /** Capex */
+            capex: number | null;
+            /** Mentions */
+            mentions: number | null;
+            /** Rd */
+            rd: number | null;
         };
         /** MonitoringPreviewRequest */
         MonitoringPreviewRequest: {
@@ -18532,6 +18705,41 @@ export interface components {
             /** Written By */
             written_by?: string | null;
         };
+        /** RiskAssessment */
+        RiskAssessment: {
+            /** Channels */
+            channels: string[];
+            /** Company Id */
+            company_id: string;
+            disclosure: components["schemas"]["RiskDisclosure"] | null;
+            /**
+             * Label
+             * @enum {string}
+             */
+            label: "exposed_disclosed" | "exposed_undisclosed" | "not_exposed" | "not_assessed";
+            /** Mitigation */
+            mitigation: ("stated" | "none_stated") | null;
+            /** Mitigation Quotes */
+            mitigation_quotes?: string[];
+            /** Name */
+            name: string;
+        };
+        /** RiskDisclosure */
+        RiskDisclosure: {
+            /** Doc Id */
+            doc_id: string;
+            /** Page */
+            page?: number | null;
+            /** Quote */
+            quote: string;
+            /** Term */
+            term: string;
+            /**
+             * Where
+             * @enum {string}
+             */
+            where: "risk_section" | "document";
+        };
         /**
          * RiskModelSpec
          * @description How the covariance behind a tracking-error budget is obtained.
@@ -18571,6 +18779,22 @@ export interface components {
              * @enum {string}
              */
             source: "ledoit_wolf" | "sample" | "factor" | "supplied";
+        };
+        /** RiskRunRequest */
+        RiskRunRequest: {
+            /**
+             * Batch
+             * @default false
+             */
+            batch: boolean;
+            /** Companies */
+            companies?: components["schemas"]["CompanyRef"][] | null;
+            /** Search Terms */
+            search_terms: string[];
+            /** Topic */
+            topic: string;
+            /** Universe Path */
+            universe_path?: string | null;
         };
         /** RndResultOut */
         RndResultOut: {
@@ -18734,6 +18958,27 @@ export interface components {
              * @default
              */
             note: string;
+        };
+        /** RunQuality */
+        RunQuality: {
+            /** Created At */
+            created_at: string;
+            /** Holdout Companies */
+            holdout_companies: number;
+            /** Precision */
+            precision: number | null;
+            /** Quotes Found */
+            quotes_found: number | null;
+            /** Recall Core */
+            recall_core: number | null;
+            /** Recall Peripheral */
+            recall_peripheral: number | null;
+            /** Set Id */
+            set_id: string;
+            /** Taxonomy Id */
+            taxonomy_id: string;
+            /** Taxonomy Version */
+            taxonomy_version: number;
         };
         /** RunRef */
         RunRef: {
@@ -20268,12 +20513,20 @@ export interface components {
             /** Description */
             description: string;
             /**
+             * Kind
+             * @default activity
+             * @enum {string}
+             */
+            kind: "activity" | "risk";
+            /**
              * Kpis
              * @default []
              */
             kpis: components["schemas"]["FieldDefinition"][];
             /** Name */
             name: string;
+            /** Risk Terms */
+            risk_terms?: string[];
             /**
              * Scope
              * @default
@@ -20329,6 +20582,17 @@ export interface components {
             /** Run Id */
             run_id: string;
             weights: components["schemas"]["LayerWeights"];
+        };
+        /** ThemeRisk */
+        ThemeRisk: {
+            /** Counts */
+            counts: {
+                [key: string]: number;
+            };
+            /** Results */
+            results: components["schemas"]["RiskAssessment"][];
+            /** Topic */
+            topic: string;
         };
         /** Threshold */
         Threshold: {
@@ -24989,6 +25253,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DeskTurnOut"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    turn_events_api_desk_turns__turn_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                turn_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -36628,6 +36921,41 @@ export interface operations {
             };
         };
     };
+    start_risk_run_api_themes_risk_runs_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RiskRunRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     start_theme_run_api_themes_runs_post: {
         parameters: {
             query?: never;
@@ -36663,6 +36991,37 @@ export interface operations {
             };
         };
     };
+    get_company_exposure_api_themes_runs__run_id__exposure_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompanyExposure"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_theme_layers_api_themes_runs__run_id__layers_get: {
         parameters: {
             query?: {
@@ -36683,6 +37042,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ThemeLayers"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_theme_quality_api_themes_runs__run_id__quality_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunQuality"];
                 };
             };
             /** @description Validation Error */
@@ -36789,6 +37179,37 @@ export interface operations {
                     "application/json": {
                         [key: string]: unknown;
                     };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_theme_risk_api_themes_runs__run_id__risk_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ThemeRisk"];
                 };
             };
             /** @description Validation Error */

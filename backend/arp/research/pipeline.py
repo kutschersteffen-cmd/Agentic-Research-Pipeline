@@ -22,12 +22,13 @@ from arp.research.rd_exposure.resolver import RDResolverContext
 from arp.research.revenue_exposure.catalogue import by_company as catalogue_by_company
 from arp.research.revenue_exposure.catalogue import load_catalogue
 from arp.research.revenue_exposure.resolver import RevenueResolverContext
+from arp.research.risk_mode import assess_risk
 from arp.research.value_chain.links import company_nace_sectors
 from arp.schemas.common import CompanyRef
 from arp.schemas.datapoints import DataPointSchema
 from arp.schemas.revenue_exposure import ActivityCatalogueMapping
 from arp.schemas.review import sector_item_key
-from arp.schemas.thematic import CompanyMatch, ThemeDefinition
+from arp.schemas.thematic import CompanyMatch, RiskAssessment, ThemeDefinition
 from arp.storage.issuer_sectors import IssuerSectorStore, apply_master
 from arp.storage.run_store import RunStore
 from arp.universe import load_company_universe
@@ -38,13 +39,14 @@ logger = logging.getLogger(__name__)
 class CompanyMatchesResult:
     def __init__(
         self, matches: list[CompanyMatch], usage: LLMUsage, cost_usd: float,
-        isic_code: str | None = None, isic_from_model: bool = False,
+        isic_code: str | None = None, isic_from_model: bool = False, risk: RiskAssessment | None = None,
     ) -> None:
         self.matches = matches
         self.usage = usage
         self.cost_usd = cost_usd
         self.isic_code = isic_code
         self.isic_from_model = isic_from_model
+        self.risk = risk
 
 
 def theme_review_items(company: CompanyRef, r: CompanyMatchesResult) -> list[tuple[str, dict]]:
@@ -89,7 +91,9 @@ async def _match_company(
         usages.append(u_sector)
     company_sectors = company_nace_sectors(company) or ({company_sector} if company_sector else set())
 
-    funnel_thresholds = thresholds_for(theme.theme_id) if settings.models_universe_funnel_enabled else None
+    funnel_on = settings.models_universe_funnel_enabled
+    funnel_thresholds = None if funnel_on is False else thresholds_for(
+        theme.theme_id, settings.funnel_thresholds_path, tuned_only=funnel_on is None)
     for activity in theme.activities:
         match, activity_usages = await match_company_activity(
             company,
@@ -108,6 +112,10 @@ async def _match_company(
         )
         matches.append(match)
         usages.extend(activity_usages)
+    risk = None
+    if theme.kind == "risk":
+        risk, risk_usages = await assess_risk(theme, documents, matches, llm)
+        usages.extend(risk_usages)
 
     # Per-usage-model cost (see extraction/pipeline.py for the same fix):
     # usages can now mix llm_model (Advocate/Opposing/Adjudicator, ISIC
@@ -117,6 +125,7 @@ async def _match_company(
     isic_from_model = company_sector is not None
     return CompanyMatchesResult(
         matches, combine_usage(*usages) if usages else LLMUsage(), cost, isic_code=company_sector, isic_from_model=isic_from_model,
+        risk=risk,
     )
 
 
@@ -287,7 +296,8 @@ async def execute_theme_run(
             revenue_resolver=revenue_resolver,
             rd_resolver=rd_resolver,
         ),
-        result_to_json=lambda r: {"company_matches": [m.model_dump(mode="json") for m in r.matches]},
+        result_to_json=lambda r: {"company_matches": [m.model_dump(mode="json") for m in r.matches],
+                                  **({"risk": r.risk.model_dump(mode="json")} if r.risk else {})},
         review_items=theme_review_items,
         cost_usd=lambda r: r.cost_usd,
         concurrency=settings.max_concurrent_llm_calls,

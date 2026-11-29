@@ -75,7 +75,8 @@ session `<dispatcher id>` with `send_message`: `<slug> <stage>: <PR url | blocke
    questions`; once the owner answered, the intake session sends `GO` or `REJECT`. `REJECT`: close the
    card with the reason and start nothing.
 1. **Spec:** *"Brainstorm and write a spec for: <feature>. Intake scope: <GO paragraph>. Follow `.claude/CLAUDE.md` (superpowers
-   brainstorming, an `## Acceptance` table per `docs/superpowers/ACCEPTANCE_TEMPLATE.md`, spec-critic).
+   brainstorming, then the `grilling` and `domain-modeling` skills to sharpen it and update `GLOSSARY.md`
+   and `docs/adr/`, an `## Acceptance` table per `docs/superpowers/ACCEPTANCE_TEMPLATE.md`, spec-critic).
    Two readers use this spec and neither can ask you anything: a test writer who turns its rows into
    hidden tests, and a builder who never sees those tests. Aim high before you cut: first describe
    what the user can do afterwards that they cannot do today, then sketch three versions (safe,
@@ -96,7 +97,8 @@ session `<dispatcher id>` with `send_message`: `<slug> <stage>: <PR url | blocke
    It also says: *"The dispatcher relays red checks to you; keep one `send_later` check-in as a safety net."*
 4. **Review and evaluator**, two sessions started together once that PR's CI is green:
    - **Review:** *"Review PR #<n> against spec `<slug>`. You did not write it. Run `/code-review` on the
-     PR, then `/ponytail:ponytail-review`. Give every blocking finding a `Proof:` line: a failing test
+     PR, then `/ponytail:ponytail-review`, then the `spec-review` skill from `main`'s merge-base (its
+     Spec axis reports rows missing, wrong or beyond the spec). Give every blocking finding a `Proof:` line: a failing test
      or command plus its output, or a `path:line` trace. Before posting, hand each blocking finding to a
      fresh subagent with only the finding, its proof and the PR diff, not the reviewer's reasoning; it
      re-runs or re-reads the proof and answers `confirmed` or `not confirmed` (proof it cannot re-run
@@ -138,7 +140,7 @@ session `<dispatcher id>` with `send_message`: `<slug> <stage>: <PR url | blocke
    security review always `opus`; evidence review always `fable`; no label counts as `risk:high`. Hidden tests, evaluator and
    regression run on `opus`.
 5. **Merge gate:** nothing to start. If a review comment the PR's paths require is missing, tell the
-   owner `waiting: <review name>`. **Auto-merge** (`.claude/CLAUDE.md`, button mode) a `risk:low` or
+   owner `waiting: <review name>`. **Auto-merge** ([`AUTO-MERGE.md`](AUTO-MERGE.md)) a `risk:low` or
    `risk:normal` PR once every gate there is clean (its `Spec:` and `Rows:` lines must match the spec and slice
    on the board card and in the builder's prompt; else it goes to the owner), the matrix and the `Evidence review (factory)` both say
    `Head <current head>`, and the evidence-review session you started sent you its verdict itself (a

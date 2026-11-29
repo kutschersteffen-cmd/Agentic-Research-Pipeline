@@ -19,7 +19,7 @@ Pick the highest tier any changed file falls in, add the label, and say why in o
 | `risk:high` | Auth, permissions, secrets; database schema or data migrations; money, portfolio weights or index maths; deleting stored data; `.github/workflows/**`, `.github/scripts/**`, `.gitleaksignore`; anything that triggers a deploy; any file a session loads at start (`.claude/**`, `.claude-plugin/**`, `.mcp.json`) | Reads the acceptance matrix and the diff, then merges on GitHub |
 
 A `risk:low` or `risk:normal` PR is merged without a tap by the factory dispatcher once every gate in
-`.claude/CLAUDE.md` (auto-merge) is clean; else the owner merges it. Relabel `risk:high` if a later push
+`.claude/skills/factory/AUTO-MERGE.md` is clean; else the owner merges it. Relabel `risk:high` if a later push
 touches a `risk:high` path.
 
 When unsure between two tiers, take the higher one. Never lower a label the owner set, nor below the

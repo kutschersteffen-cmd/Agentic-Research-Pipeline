@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import json
+import logging
 from typing import TypedDict
 
 from langgraph.graph import END, StateGraph
@@ -26,6 +28,7 @@ from arp.schemas.revenue_exposure import RevenueExposureResult
 from arp.schemas.thematic import ActivityDefinition, AgentOpinion, CompanyMatch, ExposureEstimate, FunnelRecord, MatchVerdict
 
 _MAX_EVIDENCE_CHUNKS_PER_CALL = 12
+logger = logging.getLogger(__name__)
 
 
 def _no_evidence_opinion() -> AgentOpinion:
@@ -222,15 +225,20 @@ def _funnel_content_store(settings: Settings):
 
 
 async def _funnel(state: MatchState) -> dict:
-    record = await asyncio.to_thread(  # sync model inference must not block the batch runner's event loop
-        score_pair, state["documents"], state["activity"], state["funnel_thresholds"],
-        _funnel_content_store(state["settings"]), state["funnel_query"],
-    )
+    try:
+        record = await asyncio.to_thread(  # sync model inference must not block the batch runner's event loop
+            score_pair, state["documents"], state["activity"], state["funnel_thresholds"],
+            _funnel_content_store(state["settings"]), state["funnel_query"],
+        )
+    except Exception as exc:  # a model failure never ends the match: the pair goes to the debate
+        logger.warning("Funnel could not run for %s / %s: %s; sent to the debate.",
+                       state["company"].company_id, state["activity"].activity_id, exc)
+        return {"funnel": None}
     return {"funnel": record}
 
 
 def _route_after_funnel(state: MatchState) -> str:
-    return "run_advocate" if state["funnel"].passed else "finalize_screened_out"
+    return "run_advocate" if state["funnel"] is None or state["funnel"].passed else "finalize_screened_out"
 
 
 async def _finalize_screened_out(state: MatchState) -> dict:
@@ -299,16 +307,30 @@ async def _run_opposing_node(state: MatchState) -> dict:
     return {"opposing": opposing, "usages": state["usages"] + [usage]}
 
 
+def _calibrated_confidence(settings: Settings, confidence: float) -> float | None:
+    """The calibration file's rate for the bin of this raw confidence (spec theme-precision-scorecard, slice 2)."""
+    path = settings.confidence_calibration_path or settings.scorecards_dir / "confidence_calibration.json"
+    if not path.exists():
+        return None
+    try:
+        bins = json.loads(path.read_text())["bins"]
+        return next(b for b in bins if confidence >= b["low"])["rate"]
+    except (OSError, ValueError, KeyError, TypeError, StopIteration):
+        logger.warning("Confidence calibration file %s is unreadable; raw confidence kept.", path)
+        return None
+
+
 async def _run_adjudicator_node(state: MatchState) -> dict:
     adjudication, usage = await run_adjudicator(
         state["company"].name, state["activity"], state["advocate"], state["opposing"], state["llm"]
     )
     settings = state["settings"]
+    calibrated = _calibrated_confidence(settings, adjudication.confidence)
     grounded_citations = ground_citations(adjudication.citations, state["documents_by_id"], settings.grounding_fuzzy_threshold)
     all_grounded = all(c.grounded for c in grounded_citations) if grounded_citations else False
     flagged = (
         adjudication.verdict == MatchVerdict.UNCERTAIN
-        or adjudication.confidence < settings.confidence_review_threshold
+        or (adjudication.confidence if calibrated is None else calibrated) < settings.confidence_review_threshold
         or (adjudication.verdict == MatchVerdict.INCLUDE and not all_grounded)
     )
     company, activity = state["company"], state["activity"]
@@ -332,6 +354,7 @@ async def _run_adjudicator_node(state: MatchState) -> dict:
         verdict=adjudication.verdict,
         exposure_estimate=adjudication.exposure_estimate,
         confidence=adjudication.confidence,
+        calibrated_confidence=calibrated,
         advocate=state["advocate"],
         opposing=state["opposing"],
         adjudicator_rationale=adjudication.adjudicator_rationale,

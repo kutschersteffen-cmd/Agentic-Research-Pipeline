@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -18,6 +19,7 @@ from arp.discovery.site_finder import build_web_search_client
 from arp.ingestion.registry import DocumentSourceRegistry
 from arp.llm.factory import batch_settings
 from arp.research.activity_generator import build_theme
+from arp.research.company_exposure import load_run_exposure
 from arp.research.exposure_layers import LayerSettingsError, load_run_layers, parse_as_of
 from arp.research.indirect_exposure.factory import resolve_indirect_exposure_model
 from arp.research.pipeline import create_theme_run, execute_theme_run
@@ -25,11 +27,12 @@ from arp.research.rd_exposure.resolver import RDResolverContext
 from arp.research.revenue_exposure.catalogue import by_company as catalogue_by_company
 from arp.research.revenue_exposure.catalogue import load_catalogue
 from arp.research.revenue_exposure.resolver import RevenueResolverContext
+from arp.research.risk_mode import build_risk_theme, create_risk_theme_run
 from arp.research.taxonomy_schema import THEME_NOT_ALLOWED, ThemeRunRefused, released_run_schema
 from arp.schemas.common import CompanyRef
 from arp.schemas.exposure import upgrade_stored_exposure
 from arp.schemas.revenue_exposure import ActivityCatalogueMapping, MetricExposure
-from arp.schemas.thematic import ThemeDefinition
+from arp.schemas.thematic import RiskAssessment, ThemeDefinition
 from arp.storage.run_store import RunStore
 from arp.storage.taxonomy_store import TaxonomyStore
 
@@ -182,6 +185,42 @@ async def start_theme_run(
 
 
 
+class RiskRunRequest(BaseModel):
+    topic: str
+    search_terms: list[str]
+    companies: list[CompanyRef] | None = None
+    universe_path: str | None = None
+    batch: bool = False
+
+
+@router.post("/risk-runs")
+async def start_risk_run(
+    req: RiskRunRequest,
+    settings: Settings = Depends(settings_dep),
+    run_store: RunStore = Depends(get_run_store),
+    registry: DocumentSourceRegistry = Depends(get_registry),
+) -> dict:
+    """The stable entry point Theme Radar 21c calls (theme-risk-mode): keys change only through a spec naming 21c."""
+    settings = batch_settings(settings, req.batch)
+    companies = req.companies or (load_saved_universe(req.universe_path, settings) if req.universe_path else None)
+    if not companies:
+        raise HTTPException(400, "Provide either `companies` or `universe_path`.")
+    try:
+        build_risk_theme(req.topic, req.search_terms)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+    async def _run(run_id: str, llm, verifier_llm) -> None:
+        theme = ThemeDefinition.model_validate_json((run_store.run_dir(run_id) / "theme.json").read_text())
+        await execute_theme_run(run_id, theme, companies, llm=llm, verifier_llm=verifier_llm, registry=registry,
+                                settings=settings, run_store=run_store)
+
+    run_id = schedule_llm_run(
+        create_fn=lambda: create_risk_theme_run(req.topic, req.search_terms, companies, settings, run_store),
+        run=_run, settings=settings if req.batch else None, run_store=run_store,
+    )
+    return {"run_id": run_id, "theme_id": run_store.load_manifest(run_id).params["theme_id"], "company_count": len(companies)}
+
 
 @router.get("/runs/{run_id}/results")
 def get_theme_results(
@@ -194,6 +233,38 @@ def get_theme_results(
             rev["opex"] = MetricExposure().model_dump(mode="json")
         upgrade_stored_exposure(m)
     return {"total": len(matches), "results": matches[offset : offset + limit]}
+
+
+class RunQuality(BaseModel):
+    set_id: str
+    taxonomy_id: str
+    taxonomy_version: int
+    created_at: str
+    holdout_companies: int
+    precision: float | None
+    recall_core: float | None
+    recall_peripheral: float | None
+    quotes_found: float | None
+
+
+@router.get("/runs/{run_id}/quality", response_model=RunQuality)
+def get_theme_quality(
+    run_id: str, run_store: RunStore = Depends(get_run_store), settings: Settings = Depends(settings_dep),
+) -> RunQuality:
+    """The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`)."""
+    manifest = run_store.load_manifest(run_id)
+    params = manifest.params if manifest else {}
+    path = settings.scorecards_dir / f"{params.get('taxonomy_id')}_v{params.get('taxonomy_version')}.json"
+    report = json.loads(path.read_text()) if "taxonomy_id" in params and "taxonomy_version" in params and path.is_file() else {}
+    holdout = report.get("splits", {}).get("holdout")
+    if holdout is None:
+        raise HTTPException(404, "No holdout scorecard for this run.")
+    return RunQuality(
+        set_id=report["set_id"], taxonomy_id=params["taxonomy_id"], taxonomy_version=params["taxonomy_version"],
+        created_at=report["created_at"],
+        holdout_companies=holdout["companies"],
+        **{k: holdout[k] for k in ("precision", "recall_core", "recall_peripheral", "quotes_found")},
+    )
 
 
 @router.get("/runs/{run_id}/review-queue")
@@ -274,3 +345,86 @@ def get_theme_layers(
         decay=params.decay, max_hops=params.max_hops, pure_play_threshold=params.pure_play_threshold,
         rows=[ThemeLayerRow(**{**vars(r), "l1": _r4(r.l1), "l2": _r4(r.l2), "score": _r4(r.score)}) for r in rows],
     )
+
+
+class ExposureThresholds(BaseModel):
+    pure_play: float
+    majority: float
+    partial: float
+
+
+class MomentumSignals(BaseModel):
+    rd: float | None
+    capex: float | None
+    mentions: float | None
+
+
+class CompanyExposureActivity(BaseModel):
+    activity_id: str
+    activity_name: str
+    verdict: str
+    share: float | None
+    share_low: float | None
+    share_high: float | None
+    basis: str | None
+    relation: str | None
+    role: str | None
+
+
+class CompanyExposureRow(BaseModel):
+    company_id: str
+    name: str
+    tier: str
+    share: float | None
+    share_low: float | None
+    share_high: float | None
+    share_basis: str | None
+    momentum: float | None
+    momentum_band: str | None
+    momentum_signals: MomentumSignals
+    role: str | None
+    needs_check: bool
+    activities: list[CompanyExposureActivity]
+
+
+class CompanyExposure(BaseModel):
+    run_id: str
+    thresholds: ExposureThresholds
+    rows: list[CompanyExposureRow]
+
+
+@router.get("/runs/{run_id}/exposure", response_model=CompanyExposure)
+def get_company_exposure(run_id: str, run_store: RunStore = Depends(get_run_store)) -> CompanyExposure:
+    """One row per company of a theme run: revenue share, momentum, tier and role; computed on read."""
+    try:
+        thresholds, rows = load_run_exposure(Settings(), run_store, run_id)
+    except LookupError as exc:
+        raise HTTPException(404, exc.args[0]) from exc
+    except ValueError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    keys = ("share", "share_low", "share_high")
+    return CompanyExposure(run_id=run_id, thresholds=ExposureThresholds(**thresholds), rows=[
+        CompanyExposureRow(**{
+            **r, **{k: _r4(r[k]) for k in (*keys, "momentum")},
+            "momentum_signals": {k: _r4(v) for k, v in r["momentum_signals"].items()},
+            "activities": [{**a, **{k: _r4(a[k]) for k in keys}} for a in r["activities"]],
+        }) for r in rows
+    ])
+
+
+class ThemeRisk(BaseModel):
+    topic: str
+    counts: dict[str, int]
+    results: list[RiskAssessment]
+
+
+@router.get("/runs/{run_id}/risk", response_model=ThemeRisk)
+def get_theme_risk(run_id: str, run_store: RunStore = Depends(get_run_store)) -> ThemeRisk:
+    manifest = run_store.load_manifest(run_id)
+    if manifest is None or manifest.run_type != "theme" or manifest.params.get("mode") != "risk":
+        raise HTTPException(404, "Not a risk run.")
+    results = [RiskAssessment.model_validate(row["risk"]) for row in run_store.read_results(run_id) if "risk" in row]
+    counts = dict.fromkeys(("exposed_disclosed", "exposed_undisclosed", "not_exposed", "not_assessed"), 0)
+    for r in results:
+        counts[r.label] += 1
+    return ThemeRisk(topic=manifest.params.get("topic", ""), counts=counts, results=results)

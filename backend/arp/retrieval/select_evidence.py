@@ -15,6 +15,7 @@ from arp.schemas.common import DocType, DocumentChunk
 from arp.storage.document_store import DocumentContentStore
 
 _RRF_K = 60
+TRACE_RANK_CAP = 100  # explain["ranks"] keeps this many of the cut order's ranked chunks, plus the returned ones
 # Concurrent fields (worker threads) share a document's chunks: one embeds the missing ones, the rest reuse them.
 _EMBED_LOCK = threading.Lock()
 _FALLBACK_WARNING = "arp-models unavailable; embedding with MiniLM"
@@ -33,6 +34,19 @@ def _rrf_fuse(rankings: list[list[str]], k: int = _RRF_K, scores_out: dict[str, 
     if scores_out is not None:
         scores_out.update(scores)
     return sorted(scores, key=lambda cid: scores[cid], reverse=True)
+
+
+def _drop_overlaps(chunks: list[DocumentChunk]) -> list[DocumentChunk]:
+    """`chunks` in order, without each one that an earlier kept chunk of the same document covers at least 80 % of."""
+    kept: list[DocumentChunk] = []
+    for b in chunks:
+        if not any(
+            a.doc_id == b.doc_id
+            and 5 * max(0, min(a.char_end, b.char_end) - max(a.char_start, b.char_start)) >= 4 * (b.char_end - b.char_start)
+            for a in kept
+        ):
+            kept.append(b)
+    return kept
 
 
 def _opensearch_bm25_ranking(candidates: list[DocumentChunk], query_text: str, client) -> list[tuple[str, float]]:
@@ -179,6 +193,9 @@ def select_relevant_chunks(
     parents: dict[str, DocumentChunk] | None = None,
     embed_model: str = "minilm",
     rerank_model: str = "cross-encoder",
+    dense_query: str | None = None,
+    rerank_pieces: int | None = None,
+    drop_overlaps: bool = False,
 ) -> list[DocumentChunk]:
     """BM25-ranked evidence selection applied before any extraction/
     matching LLM call, so a call's context stays small (higher precision,
@@ -241,52 +258,99 @@ def select_relevant_chunks(
       Walkthrough shows it): `method`, `reranked`, `candidates`, per-chunk `scores`
       (`bm25`, `vector_rank`, `rrf`, `rerank`, each only when computed) for the
       returned chunks and `near_misses`, the up to 3 chunk ids ranked right after
-      the cut. The return value is the same with or without it.
+      the cut. The return value is the same with or without it. Also `ranks` (chunk id -> its 1-based rank
+      in each ranking that ran: `bm25`, `vector`, `fused`, `rerank`), the first TRACE_RANK_CAP of the cut
+      order plus the returned chunks; `ranked_count` (before the cap), `ranks_capped`; with `parents`,
+      `pieces` (returned parent id -> {ranking: the piece that placed it}).
     - `parents`: small-to-big (candidate id -> the chunk returned in its place). Each ranking becomes a
       ranking of parents before fusion: a parent takes its best candidate's rank (and BM25 score), its other
       candidates drop out. Scores, near-misses and the reranker then see parents.
     - `embed_model` / `rerank_model`: Settings.embed_model / rerank_model. A model other than minilm that
       can't run (no arp-models, or a failed call) ranks the field with MiniLM; colbert that can't run keeps
       the order. `explain` gets `embed_model` and `rerank_model`: the registry key that ranked, else None.
+    - `dense_query`: when non-empty, the embedding ranking's and the reranker's query; BM25 keeps the terms.
+    - `rerank_pieces`: with `parents` and a reranker, each pool parent is scored on its best piece (highest BM25,
+      or fused, piece score; ties to the lowest char_start), cut to this many characters.
+    - `drop_overlaps`: before the cut, drop each chunk that a better-ranked kept chunk of the same document
+      covers at least 80 % of (the reranker then orders the whole pool first).
     """
     scores: dict[str, dict] = {}
     ran: dict[str, str | None] = {"embed_model": None, "rerank_model": None}
+    rankings: dict[str, list[str]] = {}  # ranking name -> chunk ids, best first (for explain["ranks"])
+    piece_rankings: dict[str, list[str]] = {}  # small-to-big: the same rankings before the collapse to parents
+    piece_scores: dict[str, float] = {}  # small-to-big: piece id -> BM25 (or fused) score, for rerank_pieces
     candidates = chunks
     if doc_type_filter:
         candidates = [c for c in candidates if c.doc_type in doc_type_filter]
     if not candidates:
         return []
 
-    def record(method: str, picked: list[DocumentChunk], rest: list[DocumentChunk], reranked: bool = False) -> list[DocumentChunk]:
+    def record(
+        method: str, picked: list[DocumentChunk], rest: list[DocumentChunk], reranked: bool = False,
+        order: list[DocumentChunk] = (),
+    ) -> list[DocumentChunk]:
         if explain is not None:
             near = [c.chunk_id for c in rest[:3]]
             keep = [c.chunk_id for c in picked] + near
+            ranks: dict[str, dict[str, int]] = {}
+            for name, ids in rankings.items():
+                for rank, cid in enumerate(ids, start=1):
+                    ranks.setdefault(cid, {})[name] = rank
+            kept = [c.chunk_id for c in order if c.chunk_id in ranks][:TRACE_RANK_CAP] + [c.chunk_id for c in picked]
+            capped = {cid: ranks[cid] for cid in kept if cid in ranks}
             explain.update(
                 method=method, reranked=reranked, candidates=len(candidates),
                 scores={cid: scores[cid] for cid in keep if scores.get(cid)}, near_misses=near, **ran,
+                ranks=capped, ranked_count=len(ranks), ranks_capped=len(capped) < len(ranks),
             )
+            explain.pop("pieces", None)
+            if parents:
+                piece_of: dict[str, dict[str, str]] = {}
+                for name, ids in piece_rankings.items():
+                    for cid in ids:
+                        piece_of.setdefault(parents[cid].chunk_id, {}).setdefault(name, cid)
+                explain["pieces"] = {c.chunk_id: piece_of[c.chunk_id] for c in picked if c.chunk_id in piece_of}
         return picked
 
     if not query_terms:
         return record("none", candidates[:max_chunks], [])
 
     query_text = " ".join(query_terms)
+    dense_text = dense_query or query_text
     texts = {c.chunk_id: (index_texts or {}).get(c.chunk_id, c.text) for c in candidates}
 
     def finish(ranked: list[DocumentChunk], method: str) -> list[DocumentChunk]:
         if rerank_candidates is None:
-            return record(method, ranked[:max_chunks], ranked[max_chunks:])
+            kept = _drop_overlaps(ranked) if drop_overlaps else ranked
+            return record(method, kept[:max_chunks], kept[max_chunks:], order=ranked)
         pool = ranked[:rerank_candidates]
+        rerank_texts = None
+        if rerank_pieces and parents:
+            pieces_by_id = {c.chunk_id: c for c in candidates}
+            best: dict[str, tuple[tuple[float, int], str]] = {}
+            for cid, score in piece_scores.items():
+                pid, key = parents[cid].chunk_id, (score, -pieces_by_id[cid].char_start)
+                if pid not in best or key > best[pid][0]:
+                    best[pid] = (key, pieces_by_id[cid].text)
+            rerank_texts = [(best[c.chunk_id][1] if c.chunk_id in best else c.text)[:rerank_pieces] for c in pool]
         rerank_scores: dict[str, float] | None = {} if explain is not None else None
-        picked = rerank(query_text, pool, max_chunks, scores_out=rerank_scores, model=rerank_model)
+        picked = rerank(
+            dense_text, pool, len(pool) if drop_overlaps else max_chunks, scores_out=rerank_scores, model=rerank_model,
+            texts=rerank_texts,
+        )
+        if drop_overlaps:
+            picked = _drop_overlaps(picked)
+            picked, rest = picked[:max_chunks], picked[max_chunks:]
         if not rerank_scores:  # not recording, or the model did not score
-            return record(method, picked, pool[max_chunks:])
+            return record(method, picked, rest if drop_overlaps else pool[max_chunks:], order=ranked)
         ran["rerank_model"] = RERANK_KEYS[rerank_model]
         for cid, score in rerank_scores.items():
             scores.setdefault(cid, {})["rerank"] = score
         chosen = {c.chunk_id for c in picked}
-        rest = sorted((c for c in pool if c.chunk_id not in chosen), key=lambda c: rerank_scores[c.chunk_id], reverse=True)
-        return record(method, picked, rest, reranked=True)
+        if not drop_overlaps:
+            rest = sorted((c for c in pool if c.chunk_id not in chosen), key=lambda c: rerank_scores[c.chunk_id], reverse=True)
+        rankings["rerank"] = [c.chunk_id for c in sorted(pool, key=lambda c: rerank_scores[c.chunk_id], reverse=True)]
+        return record(method, picked, rest, reranked=True, order=ranked)
 
     use_opensearch_bm25 = retrieval_backend == "opensearch" and opensearch_client is not None
     if use_opensearch_bm25:
@@ -301,6 +365,8 @@ def select_relevant_chunks(
     if require_hit:
         scored = [(chunk_id, score) for chunk_id, score in scored if score > 0.0]
     if parents:
+        piece_rankings["bm25"] = [chunk_id for chunk_id, _ in scored]
+        piece_scores.update(scored)
         best: dict[str, float] = {}
         for chunk_id, score in scored:  # highest first, so the first piece seen is the parent's best
             best.setdefault(parents[chunk_id].chunk_id, score)
@@ -308,6 +374,7 @@ def select_relevant_chunks(
         by_id = {p.chunk_id: p for p in parents.values()}
     for chunk_id, score in scored:
         scores.setdefault(chunk_id, {})["bm25"] = float(score)
+    rankings["bm25"] = [chunk_id for chunk_id, _ in scored]
     bm25_method = "opensearch" if use_opensearch_bm25 else "bm25"
 
     use_hybrid = hybrid_retrieval_enabled and content_store is not None
@@ -323,7 +390,7 @@ def select_relevant_chunks(
 
     embed_key = EMBED_KEYS[embed_model]
     vector_ranking = (
-        _model_vector_ranking(candidates, query_text, content_store, texts, embed_key) if embed_key != "embed" else None
+        _model_vector_ranking(candidates, dense_text, content_store, texts, embed_key) if embed_key != "embed" else None
     )
     if vector_ranking is None:
         if embed_key != "embed" and _FALLBACK_WARNING not in compute_client._warned:  # once per process
@@ -331,14 +398,18 @@ def select_relevant_chunks(
             logger.warning(_FALLBACK_WARNING)
         embed_key = "embed"
         vector_ranking = (
-            _vector_ranking(candidates, query_text, content_store, texts=texts) if index_texts
-            else _vector_ranking(candidates, query_text, content_store)
+            _vector_ranking(candidates, dense_text, content_store, texts=texts) if index_texts
+            else _vector_ranking(candidates, dense_text, content_store)
         )
     ran["embed_model"] = embed_key
     if parents:
+        piece_rankings["vector"] = vector_ranking
+        piece_scores.clear()
+        _rrf_fuse([piece_rankings["bm25"], vector_ranking], scores_out=piece_scores)
         vector_ranking = list(dict.fromkeys(parents[chunk_id].chunk_id for chunk_id in vector_ranking))
     rrf: dict[str, float] = {}
     fused = _rrf_fuse([bm25_ranking, vector_ranking], scores_out=rrf)
+    rankings["vector"], rankings["fused"] = vector_ranking, fused
     for rank, chunk_id in enumerate(vector_ranking, start=1):
         scores.setdefault(chunk_id, {})["vector_rank"] = rank
     for chunk_id, score in rrf.items():

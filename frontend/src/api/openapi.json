@@ -6512,6 +6512,250 @@
     "title": "CompanyError",
     "type": "object"
    },
+   "CompanyExposure": {
+    "properties": {
+     "rows": {
+      "items": {
+       "$ref": "#/components/schemas/CompanyExposureRow"
+      },
+      "title": "Rows",
+      "type": "array"
+     },
+     "run_id": {
+      "title": "Run Id",
+      "type": "string"
+     },
+     "thresholds": {
+      "$ref": "#/components/schemas/ExposureThresholds"
+     }
+    },
+    "required": [
+     "run_id",
+     "thresholds",
+     "rows"
+    ],
+    "title": "CompanyExposure",
+    "type": "object"
+   },
+   "CompanyExposureActivity": {
+    "properties": {
+     "activity_id": {
+      "title": "Activity Id",
+      "type": "string"
+     },
+     "activity_name": {
+      "title": "Activity Name",
+      "type": "string"
+     },
+     "basis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Basis"
+     },
+     "relation": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Relation"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "share_high": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share High"
+     },
+     "share_low": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share Low"
+     },
+     "verdict": {
+      "title": "Verdict",
+      "type": "string"
+     }
+    },
+    "required": [
+     "activity_id",
+     "activity_name",
+     "verdict",
+     "share",
+     "share_low",
+     "share_high",
+     "basis",
+     "relation",
+     "role"
+    ],
+    "title": "CompanyExposureActivity",
+    "type": "object"
+   },
+   "CompanyExposureRow": {
+    "properties": {
+     "activities": {
+      "items": {
+       "$ref": "#/components/schemas/CompanyExposureActivity"
+      },
+      "title": "Activities",
+      "type": "array"
+     },
+     "company_id": {
+      "title": "Company Id",
+      "type": "string"
+     },
+     "momentum": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Momentum"
+     },
+     "momentum_band": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Momentum Band"
+     },
+     "momentum_signals": {
+      "$ref": "#/components/schemas/MomentumSignals"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     },
+     "needs_check": {
+      "title": "Needs Check",
+      "type": "boolean"
+     },
+     "role": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Role"
+     },
+     "share": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share"
+     },
+     "share_basis": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share Basis"
+     },
+     "share_high": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share High"
+     },
+     "share_low": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Share Low"
+     },
+     "tier": {
+      "title": "Tier",
+      "type": "string"
+     }
+    },
+    "required": [
+     "company_id",
+     "name",
+     "tier",
+     "share",
+     "share_low",
+     "share_high",
+     "share_basis",
+     "momentum",
+     "momentum_band",
+     "momentum_signals",
+     "role",
+     "needs_check",
+     "activities"
+    ],
+    "title": "CompanyExposureRow",
+    "type": "object"
+   },
    "CompanyFactRow": {
     "properties": {
      "basis": {
@@ -12429,6 +12673,29 @@
     "title": "ExposureItem",
     "type": "object"
    },
+   "ExposureThresholds": {
+    "properties": {
+     "majority": {
+      "title": "Majority",
+      "type": "number"
+     },
+     "partial": {
+      "title": "Partial",
+      "type": "number"
+     },
+     "pure_play": {
+      "title": "Pure Play",
+      "type": "number"
+     }
+    },
+    "required": [
+     "pure_play",
+     "majority",
+     "partial"
+    ],
+    "title": "ExposureThresholds",
+    "type": "object"
+   },
    "FactStatus": {
     "enum": [
      "auto_accepted",
@@ -16281,6 +16548,50 @@
      "field"
     ],
     "title": "MetricTilt",
+    "type": "object"
+   },
+   "MomentumSignals": {
+    "properties": {
+     "capex": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Capex"
+     },
+     "mentions": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mentions"
+     },
+     "rd": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Rd"
+     }
+    },
+    "required": [
+     "rd",
+     "capex",
+     "mentions"
+    ],
+    "title": "MomentumSignals",
     "type": "object"
    },
    "MonitoringPreviewRequest": {
@@ -22900,6 +23211,120 @@
     "title": "RfpSourceOut",
     "type": "object"
    },
+   "RiskAssessment": {
+    "properties": {
+     "channels": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Channels",
+      "type": "array"
+     },
+     "company_id": {
+      "title": "Company Id",
+      "type": "string"
+     },
+     "disclosure": {
+      "anyOf": [
+       {
+        "$ref": "#/components/schemas/RiskDisclosure"
+       },
+       {
+        "type": "null"
+       }
+      ]
+     },
+     "label": {
+      "enum": [
+       "exposed_disclosed",
+       "exposed_undisclosed",
+       "not_exposed",
+       "not_assessed"
+      ],
+      "title": "Label",
+      "type": "string"
+     },
+     "mitigation": {
+      "anyOf": [
+       {
+        "enum": [
+         "stated",
+         "none_stated"
+        ],
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Mitigation"
+     },
+     "mitigation_quotes": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Mitigation Quotes",
+      "type": "array"
+     },
+     "name": {
+      "title": "Name",
+      "type": "string"
+     }
+    },
+    "required": [
+     "company_id",
+     "name",
+     "label",
+     "channels",
+     "disclosure",
+     "mitigation"
+    ],
+    "title": "RiskAssessment",
+    "type": "object"
+   },
+   "RiskDisclosure": {
+    "properties": {
+     "doc_id": {
+      "title": "Doc Id",
+      "type": "string"
+     },
+     "page": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Page"
+     },
+     "quote": {
+      "title": "Quote",
+      "type": "string"
+     },
+     "term": {
+      "title": "Term",
+      "type": "string"
+     },
+     "where": {
+      "enum": [
+       "risk_section",
+       "document"
+      ],
+      "title": "Where",
+      "type": "string"
+     }
+    },
+    "required": [
+     "term",
+     "quote",
+     "doc_id",
+     "where"
+    ],
+    "title": "RiskDisclosure",
+    "type": "object"
+   },
    "RiskModelSpec": {
     "description": "How the covariance behind a tracking-error budget is obtained.\n\nThe estimators need only a returns panel; `supplied` is the licensed\npath, where a vendor factor model is handed to the engine directly.\nNothing downstream distinguishes them, so the licence is a\ndata-sourcing decision rather than an engineering one.",
     "properties": {
@@ -22945,6 +23370,57 @@
      }
     },
     "title": "RiskModelSpec",
+    "type": "object"
+   },
+   "RiskRunRequest": {
+    "properties": {
+     "batch": {
+      "default": false,
+      "title": "Batch",
+      "type": "boolean"
+     },
+     "companies": {
+      "anyOf": [
+       {
+        "items": {
+         "$ref": "#/components/schemas/CompanyRef"
+        },
+        "type": "array"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Companies"
+     },
+     "search_terms": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Search Terms",
+      "type": "array"
+     },
+     "topic": {
+      "title": "Topic",
+      "type": "string"
+     },
+     "universe_path": {
+      "anyOf": [
+       {
+        "type": "string"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Universe Path"
+     }
+    },
+    "required": [
+     "topic",
+     "search_terms"
+    ],
+    "title": "RiskRunRequest",
     "type": "object"
    },
    "RndResultOut": {
@@ -23358,6 +23834,87 @@
      }
     },
     "title": "RunPublishRequest",
+    "type": "object"
+   },
+   "RunQuality": {
+    "properties": {
+     "created_at": {
+      "title": "Created At",
+      "type": "string"
+     },
+     "holdout_companies": {
+      "title": "Holdout Companies",
+      "type": "integer"
+     },
+     "precision": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Precision"
+     },
+     "quotes_found": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Quotes Found"
+     },
+     "recall_core": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recall Core"
+     },
+     "recall_peripheral": {
+      "anyOf": [
+       {
+        "type": "number"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Recall Peripheral"
+     },
+     "set_id": {
+      "title": "Set Id",
+      "type": "string"
+     },
+     "taxonomy_id": {
+      "title": "Taxonomy Id",
+      "type": "string"
+     },
+     "taxonomy_version": {
+      "title": "Taxonomy Version",
+      "type": "integer"
+     }
+    },
+    "required": [
+     "set_id",
+     "taxonomy_id",
+     "taxonomy_version",
+     "created_at",
+     "holdout_companies",
+     "precision",
+     "recall_core",
+     "recall_peripheral",
+     "quotes_found"
+    ],
+    "title": "RunQuality",
     "type": "object"
    },
    "RunRef": {
@@ -27114,6 +27671,15 @@
       "title": "Description",
       "type": "string"
      },
+     "kind": {
+      "default": "activity",
+      "enum": [
+       "activity",
+       "risk"
+      ],
+      "title": "Kind",
+      "type": "string"
+     },
      "kpis": {
       "default": [],
       "items": {
@@ -27125,6 +27691,13 @@
      "name": {
       "title": "Name",
       "type": "string"
+     },
+     "risk_terms": {
+      "items": {
+       "type": "string"
+      },
+      "title": "Risk Terms",
+      "type": "array"
      },
      "scope": {
       "default": "",
@@ -27309,6 +27882,35 @@
      "rows"
     ],
     "title": "ThemeLayers",
+    "type": "object"
+   },
+   "ThemeRisk": {
+    "properties": {
+     "counts": {
+      "additionalProperties": {
+       "type": "integer"
+      },
+      "title": "Counts",
+      "type": "object"
+     },
+     "results": {
+      "items": {
+       "$ref": "#/components/schemas/RiskAssessment"
+      },
+      "title": "Results",
+      "type": "array"
+     },
+     "topic": {
+      "title": "Topic",
+      "type": "string"
+     }
+    },
+    "required": [
+     "topic",
+     "counts",
+     "results"
+    ],
+    "title": "ThemeRisk",
     "type": "object"
    },
    "Threshold": {
@@ -35888,6 +36490,42 @@
      }
     },
     "summary": "Get Turn",
+    "tags": [
+     "desk"
+    ]
+   }
+  },
+  "/api/desk/turns/{turn_id}/events": {
+   "get": {
+    "description": "Server-sent events: every stage record, then each one that changes (polled every 0.5 s, no connection held\nbetween polls), then `end` once the turn is no longer running.",
+    "operationId": "turn_events_api_desk_turns__turn_id__events_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "turn_id",
+      "required": true,
+      "schema": {
+       "title": "Turn Id",
+       "type": "integer"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Turn Events",
     "tags": [
      "desk"
     ]
@@ -52485,6 +53123,50 @@
     ]
    }
   },
+  "/api/themes/risk-runs": {
+   "post": {
+    "description": "The stable entry point Theme Radar 21c calls (theme-risk-mode): keys change only through a spec naming 21c.",
+    "operationId": "start_risk_run_api_themes_risk_runs_post",
+    "requestBody": {
+     "content": {
+      "application/json": {
+       "schema": {
+        "$ref": "#/components/schemas/RiskRunRequest"
+       }
+      }
+     },
+     "required": true
+    },
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "additionalProperties": true,
+         "title": "Response Start Risk Run Api Themes Risk Runs Post",
+         "type": "object"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Start Risk Run",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
   "/api/themes/runs": {
    "post": {
     "operationId": "start_theme_run_api_themes_runs_post",
@@ -52523,6 +53205,49 @@
      }
     },
     "summary": "Start Theme Run",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
+  "/api/themes/runs/{run_id}/exposure": {
+   "get": {
+    "description": "One row per company of a theme run: revenue share, momentum, tier and role; computed on read.",
+    "operationId": "get_company_exposure_api_themes_runs__run_id__exposure_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/CompanyExposure"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Company Exposure",
     "tags": [
      "themes"
     ]
@@ -52582,6 +53307,49 @@
      }
     },
     "summary": "Get Theme Layers",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
+  "/api/themes/runs/{run_id}/quality": {
+   "get": {
+    "description": "The stored holdout scorecard of the run's taxonomy version (written by `arp golden-set theme`).",
+    "operationId": "get_theme_quality_api_themes_runs__run_id__quality_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/RunQuality"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Theme Quality",
     "tags": [
      "themes"
     ]
@@ -52744,6 +53512,48 @@
      }
     },
     "summary": "Get Theme Review Queue",
+    "tags": [
+     "themes"
+    ]
+   }
+  },
+  "/api/themes/runs/{run_id}/risk": {
+   "get": {
+    "operationId": "get_theme_risk_api_themes_runs__run_id__risk_get",
+    "parameters": [
+     {
+      "in": "path",
+      "name": "run_id",
+      "required": true,
+      "schema": {
+       "title": "Run Id",
+       "type": "string"
+      }
+     }
+    ],
+    "responses": {
+     "200": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ThemeRisk"
+        }
+       }
+      },
+      "description": "Successful Response"
+     },
+     "422": {
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/HTTPValidationError"
+        }
+       }
+      },
+      "description": "Validation Error"
+     }
+    },
+    "summary": "Get Theme Risk",
     "tags": [
      "themes"
     ]

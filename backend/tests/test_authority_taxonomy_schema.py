@@ -26,7 +26,7 @@ NEW_ACTIVITY_FIELDS = {
     "contrast_statements": [],  # theme funnel (spec theme-funnel)
     "contextual_keywords": [], "exclusion_keywords": [], "contextual_window_words": 50,  # taxonomy-from-stocks
 }
-NEW_THEME_FIELDS = {"scope": "", "technologies": [], "definitions": [], "thresholds": [], "checklist_report": {}, "kpis": []}
+NEW_THEME_FIELDS = {"scope": "", "technologies": [], "definitions": [], "thresholds": [], "checklist_report": {}, "kpis": [], "kind": "activity", "risk_terms": []}
 
 
 def test_old_taxonomy_json_loads():

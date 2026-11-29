@@ -67,6 +67,14 @@ import type {
   RefineThread,
   RefineTurn,
   RefineTurnOut,
+  DeskChat,
+  DeskChatCreated,
+  DeskChatSummary,
+  DeskCompanies,
+  DeskScopeItem,
+  DeskStage,
+  DeskTurn,
+  DeskTurnStarted,
   SignalComparison,
   SignalExperimentDetail,
   SignalExperimentSummary,
@@ -89,7 +97,7 @@ import type {
 } from "../types";
 import { tagQuery } from "../lib/xbrlTags";
 import { encodeRef, factsUrl, type FactFilters } from "../pages/company/companyQuery";
-import type { CompanyFactRow, CompanySearchHit, CompanySummary, CompanyTransition, FactTrail, SimulatedObservation, Taxonomy, ThemeLayers } from "../types";
+import type { CompanyFactRow, CompanySearchHit, CompanySummary, CompanyTransition, FactTrail, SimulatedObservation, Taxonomy, RunQuality, ThemeLayers } from "../types";
 import type {
   DatasetSummary,
   DecisionComparison,
@@ -351,6 +359,37 @@ export const api = {
   approveRfp: (id: number, qid: number, confirmedFlags: string[]) =>
     request<RfpProject>(rfpQuestion(id, qid, "/approve"), jsonBody("POST", { confirmed_flags: confirmedFlags })),
   // Refine threads on the Agent screen (spec refine-chat-design): `kind` is rfp (doc id = project id) or deck (report id).
+  // Research Desk (spec research-desk-wave1).
+  listDeskChats: () => request<DeskChatSummary[]>("/api/desk/chats"),
+  getDeskChat: (id: string) => request<DeskChat>(`/api/desk/chats/${encodeURIComponent(id)}`),
+  createDeskChat: () => request<DeskChatCreated>("/api/desk/chats", { method: "POST", body: "{}" }),
+  putDeskScope: (id: number, items: Pick<DeskScopeItem, "kind" | "ref">[]) =>
+    request<{ scope: DeskScopeItem[] }>(`/api/desk/chats/${id}/scope`, { method: "PUT", body: JSON.stringify({ items }) }),
+  listDeskCompanies: (q: string) => request<DeskCompanies>(`/api/desk/companies?q=${encodeURIComponent(q)}`),
+  postDeskTurn: (chatId: number, question: string, mode: "quick" | "thorough") =>
+    request<DeskTurnStarted>(`/api/desk/chats/${chatId}/turns`, { method: "POST", body: JSON.stringify({ question, mode }) }),
+  getDeskTurn: (id: number) => request<DeskTurn>(`/api/desk/turns/${id}`),
+  /** Reads a turn's event stream (fetch, so the bearer token goes along): calls `onStage` per stage record and
+   * resolves with the `end` status, or null when the stream closes without one. */
+  deskTurnEvents: async (id: number, onStage: (stage: DeskStage) => void, signal: AbortSignal): Promise<string | null> => {
+    const res = await authFetch(`${API_BASE}/api/desk/turns/${id}/events`, { signal });
+    const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) return null;
+      buf += value;
+      let cut;
+      while ((cut = buf.indexOf("\n\n")) >= 0) {
+        const block = buf.slice(0, cut);
+        buf = buf.slice(cut + 2);
+        const event = /^event: (.*)$/m.exec(block)?.[1];
+        const data = JSON.parse(/^data: (.*)$/m.exec(block)?.[1] ?? "null");
+        if (event === "stage") onStage(data);
+        if (event === "end") return data.status;
+      }
+    }
+  },
   listRefineThreads: () => request<RefineThread[]>("/api/refine/threads"),
   listRefineDocuments: () => request<RefineDocument[]>("/api/refine/documents"),
   listRefineTurns: (kind: string, docId: string) => request<RefineTurn[]>(`/api/refine/${kind}/${encodeURIComponent(docId)}/turns`),
@@ -493,6 +532,7 @@ export const api = {
     request(`/api/themes/runs/${runId}/results?offset=${offset}&limit=${limit}`),
   getThemeLayers: (runId: string, asOf: string) =>
     request<ThemeLayers>(`/api/themes/runs/${encodeURIComponent(runId)}/layers?as_of=${encodeURIComponent(asOf)}`),
+  getThemeQuality: (runId: string) => request<RunQuality>(`/api/themes/runs/${encodeURIComponent(runId)}/quality`),
   submitThemeReview: (runId: string, body: unknown) =>
     request(`/api/themes/runs/${runId}/review`, { method: "POST", body: JSON.stringify(body) }),
 
