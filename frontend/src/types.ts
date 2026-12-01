@@ -92,8 +92,8 @@ export type DeskScopeItem = Served<S["DeskScopeItem"]>;
 export type DeskCompanies = Served<S["DeskCompanies"]>;
 export type DeskTurnStarted = Served<S["DeskTurnStarted"]>;
 export type DeskStage = Served<S["DeskStage"]>;
-export interface DeskSource { n: number; company_name: string | null; filename: string; text: string; scores: { bm25?: number; vector_rank?: number }; used: boolean }
-export interface DeskCitation { source: number; quote: string; grounded: boolean; page: number | null }
+export interface DeskSource { n: number; kind: string; company_name: string | null; filename?: string; run_id?: string; form?: string; filed?: string | null; text: string; scores?: { bm25?: number; vector_rank?: number }; used: boolean }
+export interface DeskCitation { source: number; quote: string; grounded: boolean; page: number | null; source_kind?: string | null }
 export interface DeskSentence { n: number; text: string; status: "found" | "calculated" | "to_check"; citations: DeskCitation[]; calculation: string | null }
 export interface DeskCalculation { id: string; display: string | null; unit: string; formula: string | null; error: string | null }
 export interface DeskAnswer { sentences: DeskSentence[]; calculations: DeskCalculation[]; check: { found: number; calculated: number; to_check: number } }

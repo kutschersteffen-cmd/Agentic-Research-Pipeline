@@ -215,3 +215,40 @@ def test_failed_turn_missing_chat_and_follow_up(page):  # AC-45, AC-46, AC-47
     with page.expect_response("**/api/desk/chats/9"):
         page.goto(f"{URL}/#/argus/desk/9")
     page.get_by_text("Chat not found.").wait_for()
+
+
+def test_saved_row_chips_and_panels(page):  # slice 3: AC-59
+    saved = [{"n": 1, "kind": "review_value", "company_id": "acme", "company_name": "Acme Power", "run_id": "r1",
+              "text": "Acme Power · capex_total · 2025-12-31 · 6400 EUR m · reviewed value, run r1", "used": True},
+             {"n": 2, "kind": "xbrl_fact", "company_id": "acme", "company_name": "Acme Power", "form": "10-K",
+              "filed": "2026-02-01", "text": "CapitalExpenditure · FY2025 FY · 6400000000 USD · XBRL fact, 10-K filed 2026-02-01",
+              "used": True}]
+    sentences = [{"n": 1, "text": "Capex was EUR 6,400 million.", "status": "found", "calculation": None, "citations": [
+        {"source": 1, "quote": "6400 EUR m", "grounded": True, "page": None, "source_kind": "review_value"},
+        {"source": 2, "quote": "6400000000 USD", "grounded": True, "page": None, "source_kind": "xbrl_fact"}]}]
+    open_chat(page, turn(sources=saved, answer={"sentences": sentences, "calculations": [],
+                                                "check": {"found": 1, "calculated": 0, "to_check": 0}}))
+    page.get_by_role("button", name="1 Reviewed value", exact=True).click()
+    assert page.get_by_role("dialog").get_by_text("Run r1", exact=True).is_visible()
+    assert page.get_by_role("dialog").get_by_text("Reviewed value", exact=True).is_visible()
+    page.keyboard.press("Escape")
+    page.get_by_role("button", name="2 XBRL fact", exact=True).click()
+    assert page.get_by_role("dialog").get_by_text("10-K filed 2026-02-01", exact=True).is_visible()
+
+
+def test_saved_company_data_panel(page):  # slice 3: AC-60
+    fulfil(page, "**/api/desk/chats", [])
+    fulfil(page, "**/api/desk/companies*", {"total": 2, "items": [
+        {"company_id": "acme", "name": "Acme Power", "reports": 2, "reviewed_values": 36, "xbrl_first_year": 2019,
+         "xbrl_last_year": 2025},
+        {"company_id": "beta", "name": "Beta Grid", "reports": 1, "reviewed_values": 0, "xbrl_first_year": None,
+         "xbrl_last_year": None}]})
+    with page.expect_response("**/api/desk/companies*"):
+        page.goto(f"{URL}/#/argus/desk")
+    panel = page.get_by_role("region", name="Saved company data")
+    assert panel.get_by_text("2 reports · 36 reviewed values · XBRL facts 2019–2025", exact=True).is_visible()
+    assert panel.get_by_text("1 reports · 0 reviewed values", exact=True).is_visible()
+    panel.get_by_role("checkbox", name="Acme Power").check()
+    assert page.locator(".desk-chip", has_text="Acme Power").is_visible()
+    panel.get_by_role("checkbox", name="Acme Power").uncheck()
+    assert page.locator(".desk-chip", has_text="Acme Power").count() == 0

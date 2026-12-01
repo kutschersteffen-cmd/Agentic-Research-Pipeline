@@ -5,7 +5,7 @@ import { OrbChat } from "../../components/argus/OrbChat";
 import { ScopeChips } from "../../components/argus/ScopeChips";
 import { STAGE_LABEL, StageList, seconds } from "../../components/argus/StageList";
 import { FigureCheck } from "../../components/argus/FigureCheck";
-import { CitationPanel } from "../../components/argus/CitationPanel";
+import { CitationPanel, SOURCE_KIND_LABEL } from "../../components/argus/CitationPanel";
 import { ModeToggle, type DeskMode } from "./DeskStart";
 import type { DeskChat as Chat, DeskScopeItem, DeskStage, DeskTurn } from "../../types";
 
@@ -141,7 +141,7 @@ export function DeskChat({ chatId }: { chatId: string }) {
                   {s.status === "to_check" && <span className="desk-mark" data-kind="to_check"> to check</span>}
                   {s.citations.map((c) => {
                     const at = citations.indexOf(c);
-                    return <button key={at} type="button" className="desk-cite" data-cite={at} aria-pressed={cited === at} onClick={(e) => { opener.current = e.currentTarget; setCited(at); }}>{c.source}</button>;
+                    return <button key={at} type="button" className="desk-cite" data-cite={at} aria-pressed={cited === at} onClick={(e) => { opener.current = e.currentTarget; setCited(at); }}>{c.source}{c.source_kind && ` ${SOURCE_KIND_LABEL[c.source_kind] ?? c.source_kind}`}</button>;
                   })}
                 </p>
               ))}
@@ -174,7 +174,7 @@ export function DeskChat({ chatId }: { chatId: string }) {
                     {used.map((s) => (
                       <tr key={s.n}>
                         <td>{s.n}</td>
-                        <td>{(s.text ?? "").slice(0, 200)}<div className="muted">{s.company_name} · {s.filename}</div></td>
+                        <td>{(s.text ?? "").slice(0, 200)}<div className="muted">{s.company_name} · {s.filename ?? SOURCE_KIND_LABEL[s.kind]}</div></td>
                         <td>{s.scores?.bm25?.toFixed(2) ?? "–"}</td>
                         <td>{s.scores?.vector_rank ?? "–"}</td>
                         <td>{ordinal(s.n)}</td>

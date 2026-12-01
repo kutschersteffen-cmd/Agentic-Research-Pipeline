@@ -10142,12 +10142,41 @@
      "reports": {
       "title": "Reports",
       "type": "integer"
+     },
+     "reviewed_values": {
+      "title": "Reviewed Values",
+      "type": "integer"
+     },
+     "xbrl_first_year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Xbrl First Year"
+     },
+     "xbrl_last_year": {
+      "anyOf": [
+       {
+        "type": "integer"
+       },
+       {
+        "type": "null"
+       }
+      ],
+      "title": "Xbrl Last Year"
      }
     },
     "required": [
      "company_id",
      "name",
-     "reports"
+     "reports",
+     "reviewed_values",
+     "xbrl_first_year",
+     "xbrl_last_year"
     ],
     "title": "DeskCompany",
     "type": "object"
